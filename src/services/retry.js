@@ -1,5 +1,5 @@
 // @ts-self-types="./retry.d.ts"
-import {isAbort} from '../envelope.js';
+import {isAbort, TimedOut} from '../envelope.js';
 
 const isReadableStream = body =>
   body != null && typeof body === 'object' && typeof body.getReader === 'function';
@@ -16,6 +16,38 @@ const retryAfterMs = response => {
 };
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// setTimeout fires at once past this delay, so a longer limit is no limit
+const MAX_TIMER = 0x7fffffff;
+
+// the race ends an attempt whose downstream ignores the signal; disarmed once the attempt
+// answers, the timer never cuts the response body that still rides the attempt's signal
+const withinLimit = async (request, options, next, limit) => {
+  const outer = request.signal;
+  const outerOption = options.signal;
+  const controller = new AbortController();
+  const signal = outer ? AbortSignal.any([outer, controller.signal]) : controller.signal;
+  let timer;
+  let stall = null;
+  const expired = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const reason = new DOMException('io.retry: the attempt timed out', 'TimeoutError');
+      stall = new TimedOut(undefined, options, {cause: reason});
+      reject(stall);
+      controller.abort(reason);
+    }, limit);
+  });
+  request.signal = options.signal = signal;
+  try {
+    return await Promise.race([next(), expired]);
+  } catch (error) {
+    throw stall && !(outer && outer.aborted) ? stall : error;
+  } finally {
+    clearTimeout(timer);
+    request.signal = outer;
+    options.signal = outerOption;
+  }
+};
 
 const safeToRetry = options => {
   switch ((options.method || 'GET').toUpperCase()) {
@@ -47,11 +79,14 @@ export const installRetry = io => {
     const continueRetries = typeof cfg.continueRetries === 'function' ? cfg.continueRetries : null;
     if (retries < 1 && !continueRetries) return null;
     if (!cfg.force && !safeToRetry(options)) return null;
+    const attemptTimeout =
+      typeof cfg.attemptTimeout === 'number' ? cfg.attemptTimeout : defaults.attemptTimeout;
     return {
       retries,
       continueRetries,
       initDelay: typeof cfg.initDelay === 'number' ? cfg.initDelay : defaults.initDelay,
-      nextDelay: typeof cfg.nextDelay === 'function' ? cfg.nextDelay : defaults.nextDelay
+      nextDelay: typeof cfg.nextDelay === 'function' ? cfg.nextDelay : defaults.nextDelay,
+      attemptTimeout: attemptTimeout > 0 && attemptTimeout <= MAX_TIMER ? attemptTimeout : 0
     };
   };
 
@@ -66,7 +101,9 @@ export const installRetry = io => {
       let response = null;
       let error = null;
       try {
-        response = await next();
+        response = await (cfg.attemptTimeout
+          ? withinLimit(request, options, next, cfg.attemptTimeout)
+          : next());
       } catch (e) {
         if (isAbort(e) || (request.signal && request.signal.aborted)) throw e;
         error = e;
@@ -114,6 +151,7 @@ export const installRetry = io => {
     initDelay: 100,
     maxDelay: 30000,
     nextDelay: delay => Math.min(delay * 2, 5000),
+    attemptTimeout: 0,
     isActive: false,
     attach: () => {
       io.attach(service);

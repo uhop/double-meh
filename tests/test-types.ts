@@ -78,6 +78,9 @@ const checkReconnectDelay = (): number => sse.reconnectDelay;
 // Write verbs take data plus an overrides bag; an endpoint descriptor stands in for a URL.
 const checkWrite = (url: string): Promise<unknown> =>
   post(url, {a: 1}, {headers: {'x-test': '1'}, query: {a: 1}, timeout: 100});
+const checkAttemptLimit = (url: string): Promise<unknown> =>
+  get(url, null, {timeout: 1000, retry: {retries: 2, attemptTimeout: 100}});
+const checkAttemptDefault = (): number => retry.attemptTimeout;
 const checkEndpoint = (endpoint: Options): Promise<unknown> => put(endpoint, {a: 1});
 const checkDelete = (url: string): Promise<unknown> => del(url);
 const checkPatchVerb = (url: string): Promise<unknown> => patch(url, {a: 1});

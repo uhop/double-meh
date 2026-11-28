@@ -25,6 +25,20 @@ test('wire: echo fixture round-trips method, headers, and body', async t => {
   });
 });
 
+test('wire: a stalled fetch is aborted at its attempt limit and retried', async t => {
+  await withTestServer(OPTIONS, async base => {
+    const io = create();
+    const data = await io.get(base + '/--io/stall?scope=w-stall&times=1&ms=5000', null, {
+      cache: false,
+      timeout: 4000,
+      retry: {retries: 2, initDelay: 0, attemptTimeout: 200}
+    });
+    t.deepEqual(data, {stalled: false}, 'the retry answered, well inside the call timeout');
+    const counters = await io.get(base + '/--io/counters?scope=w-stall', null, {cache: false});
+    t.equal(counters.stall, 2, 'the stalled attempt reached the server, then its retry');
+  });
+});
+
 test('wire: filesystem cache persists across instances', async t => {
   await withTestServer(OPTIONS, async base => {
     const directory = await tempDir();

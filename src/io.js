@@ -434,8 +434,7 @@ export const createIO = () => {
   };
 
   // guarantees abort/timeout surfaces even when a transport or service ignores the signal
-  const abortable = (promise, ctx) => {
-    const signal = ctx.options.signal;
+  const abortable = (promise, signal) => {
     if (!signal) return promise;
     return new Promise((resolve, reject) => {
       if (signal.aborted) return void reject(abortError(signal));
@@ -454,8 +453,10 @@ export const createIO = () => {
     io.emit('request', request, ctx);
     try {
       let response;
+      // read before dispatch: the retry service swaps in a signal per attempt while it runs
+      const signal = ctx.options.signal;
       try {
-        response = await abortable(dispatch(request, ctx), ctx);
+        response = await abortable(dispatch(request, ctx), signal);
       } catch (error) {
         throw mapError(error, ctx, undefined);
       }

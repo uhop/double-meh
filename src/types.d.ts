@@ -16,6 +16,12 @@ export interface RetryConfig {
   force?: boolean;
   nextDelay?(delay: number, attempt: number, options: Options): number;
   continueRetries?(response: Response, attempt: number, options: Options): boolean;
+  /**
+   * Milliseconds each attempt may wait for its response; past it the attempt is aborted and
+   * counts as a retryable failure (`TimedOut`). Off at `0`, the default `io.retry.attemptTimeout`.
+   * The response body is not limited, and the `timeout` option still caps the whole call.
+   */
+  attemptTimeout?: number;
 }
 
 export interface Progress {
@@ -377,6 +383,8 @@ export interface Retry {
   initDelay: number;
   maxDelay: number;
   nextDelay(delay: number, attempt: number, options?: Options): number;
+  /** The default limit per attempt in milliseconds; `0` turns it off. */
+  attemptTimeout: number;
   isActive: boolean;
   attach(): IO;
   detach(): IO;

@@ -161,7 +161,8 @@ under it — a 404 is a _successful_ I/O, so it is not a `FailedIO`. Every wrap 
 original error on `.cause` (undici's syscall detail, the `SyntaxError` of a malformed JSON body).
 **Aborts are never wrapped and never retried** — a user abort surfaces as the platform's
 `AbortError` as-is; `options.timeout` (via `AbortSignal.timeout`, composed with the user's signal
-through `AbortSignal.any`) surfaces as `TimedOut`.
+through `AbortSignal.any`) surfaces as `TimedOut`, as does an attempt past the retry service's
+`attemptTimeout`.
 
 ```js
 const envelope = {
@@ -301,12 +302,18 @@ multi-value). `url\`\`` tagged template for sanitized interpolation stays.
 These are one story, not three services. Retry is **verb-aware** (a safety _upgrade_ over `heya/io`,
 which would re-fire a bare POST).
 
-**One option:** `retry: true | n | {retries, initDelay, force, nextDelay, continueRetries}` —
+**One option:** `retry: true | n | {retries, initDelay, force, nextDelay, continueRetries, attemptTimeout}` —
 `true` uses `io.retry` defaults, a number caps the retries, the bag tunes everything per request.
 `retries: 0` with a `continueRetries(response, attempt, options)` predicate is the **polling mode**
 (iterate until the predicate declines, e.g. `response.status === 202`). `force: true` is the
 explicit override of the verb-safety gate below. `Retry-After` is honored but clamped to
 `io.retry.maxDelay`; **an abort is never retried** and a streamed request body stands retry down.
+`attemptTimeout` (opt-in, `io.retry.attemptTimeout` = `0`) bounds each attempt until its response:
+the attempt runs on `AbortSignal.any([caller, attempt])`, set on both `request.signal` and
+`ctx.options.signal` for its duration, and a race ends it even when a downstream ignores the
+signal. A stall is a retryable `TimedOut`; the timer is disarmed once the attempt answers, because
+the body still rides that signal. `execute` reads the call's signal before `dispatch`, so its abort
+guard never latches onto an attempt's.
 
 **Two retry modes:**
 

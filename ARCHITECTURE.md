@@ -26,7 +26,7 @@ src/                      # Source code (plain ESM, no build step; published as-
 ├── services/             # Response-level middleware (priority onion) + run-level track
 │   ├── track.js          # In-flight GET dedup (decoded-envelope level) + adopt
 │   ├── cache.js          # App-governed cache (on by default for GETs, TTL, 304 revalidation)
-│   ├── retry.js          # Verb-safety-aware retry (+ polling via continueRetries)
+│   ├── retry.js          # Verb-safety-aware retry (+ polling via continueRetries, a limit per attempt)
 │   ├── mock.js           # Serverless mocking; composes with the real pipeline
 │   └── bundle.js         # Batches GETs into one PUT to a bundler (buffered or streamed +jsonl);
 │                         #   unbundles the buffered form by MIME from any endpoint

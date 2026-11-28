@@ -53,6 +53,25 @@ export default async function fixtures() {
       return json({delayed: ms});
     },
 
+    // the scope's first `times` hits hold their answer for `ms`, or until the client leaves
+    stall: async (request, url, state) => {
+      const times = Number(url.searchParams.get('times')) || 1;
+      if (state.counters.stall > times) return json({stalled: false});
+      const ms = Number(url.searchParams.get('ms')) || 2000;
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, ms);
+        request.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            resolve(undefined);
+          },
+          {once: true}
+        );
+      });
+      return json({stalled: true});
+    },
+
     etag: async (request, url, state) => {
       if (request.method === 'PUT') {
         const expected = request.headers.get('if-match');
