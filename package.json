@@ -82,6 +82,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.2.0",
+    "esbuild": "^0.28.2",
     "fast-check": "^4.9.0",
     "nano-benchmark": "^1.2.0",
     "prettier": "^3.9.6",

@@ -8,7 +8,7 @@ npm i double-meh
 
 ESM-only. CJS consumers can `require('double-meh')` on Node >= 20.19 (`require(esm)`); the module graph carries no top-level await, which is what keeps that path synchronous.
 
-No build step is required in a browser: vendor `src` and map the package with two import-map entries, `"double-meh"` to `index.js` and `"double-meh/"` to the folder — one prefix covers every subpath because the wildcard does not transform. The full entry is 18 modules and 3 graph levels; verbs alone (`io.js` plus `transports/fetch.js`) are 4 modules, which is smaller over the wire than the whole entry bundled and minified.
+No build step is required in a browser: vendor `src` and map the package with two import-map entries, `"double-meh"` to `index.js` and `"double-meh/"` to the folder — one prefix covers every subpath because the wildcard does not transform. The full entry is 18 modules and 3 graph levels; verbs alone (`io.js` plus `transports/fetch.js`) are 4 modules, which is smaller over the wire than the whole entry bundled and minified. A bundler takes the package by name through the exports map: with esbuild, `bundle: true, format: 'esm', platform: 'browser'` builds with no warnings and no run-time imports, the Node-only modules (`storage/fs.js`, `storage/sqlite.js`, `storage/cache-dir.js`, `encoders/zlib.js`) are outside the browser graph and fail a browser build by name, and `splitting: true` turns the IndexedDB, Cache API, and `sessionStorage` backends into on-demand chunks (`tests/cli/test-esbuild.js`; wiki "Cookbook: esbuild bundles").
 
 ## Quick start
 
