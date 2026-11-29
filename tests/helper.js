@@ -45,3 +45,17 @@ export const reset = async () => {
   await io.cache.idle();
   await io.cache.clear();
 };
+
+/**
+ * Polls `probe` until it returns something truthy, for at most `ms` of wall time, and returns
+ * its last answer. For a side effect that waits on I/O (a Cache API write): a count of ticks is
+ * no bound there, since load stretches the I/O and leaves the ticks as fast as ever.
+ */
+export const until = async (probe, ms = 2000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await probe();
+    if (value || Date.now() >= end) return value;
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+};

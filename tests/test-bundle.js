@@ -1,6 +1,6 @@
 import test from 'tape-six';
 
-import {io, isolated, json, serve, reset} from './helper.js';
+import {io, isolated, json, serve, reset, until} from './helper.js';
 import {BUNDLE_MIME, BUNDLE_JSONL_MIME} from '../src/services/bundle.js';
 import {SHARED_CACHE} from '../src/sw.js';
 
@@ -375,14 +375,12 @@ test(
     dm.bundle.writeThrough = 'io-bundle-test';
     await dm.get(BASE + '/warmup');
     const cache = await caches.open('io-bundle-test');
-    let hit;
-    // the write-through is fire-and-forget by design: poll briefly instead of racing it
-    for (let i = 0; i < 50 && !hit; ++i) {
-      await tick();
-      hit = await cache.match(BASE + '/wt');
-    }
+    // the write-through is fire-and-forget by design, and the write is disk I/O: wait on the
+    // entry with a wall-clock cap, since load stretches the write and leaves ticks as fast
+    const hit = await until(() => cache.match(BASE + '/wt'));
     t.ok(hit, 'part written through');
-    t.deepEqual(await hit.json(), {via: 'sw'}, 'with its body');
+    // a missing entry fails these assertions instead of throwing out of the file
+    t.deepEqual(await hit?.json(), {via: 'sw'}, 'with its body');
     await caches.delete('io-bundle-test').catch(() => {});
   }
 );
@@ -407,13 +405,9 @@ test(
     dm.bundle.writeThrough = true;
     await dm.get(BASE + '/warmup-shared');
     const cache = await caches.open(SHARED_CACHE);
-    let hit;
-    for (let i = 0; i < 50 && !hit; ++i) {
-      await tick();
-      hit = await cache.match(BASE + '/wts');
-    }
+    const hit = await until(() => cache.match(BASE + '/wts'));
     t.ok(hit, 'part written to the shared tier');
-    t.deepEqual(await hit.json(), {via: 'shared'}, 'with its body');
+    t.deepEqual(await hit?.json(), {via: 'shared'}, 'with its body');
     await caches.delete(SHARED_CACHE).catch(() => {});
   }
 );
@@ -997,7 +991,8 @@ test('bundle: the answer for an aborted QUERY part seeds nothing', async t => {
     dm.get(BASE + '/a', null, {bundle: true}),
     dm.get(BASE + '/b', null, {bundle: true})
   ]);
-  for (let i = 0; i < 50 && !counters.puts; ++i) await tick();
+  // the abort has to land after the part went out, or nothing arrives unclaimed to test
+  t.ok(await until(() => counters.puts), 'the bundle carrying the QUERY part went out');
   controller.abort();
   open();
   t.equal((await Promise.allSettled([aborted]))[0].status, 'rejected', 'the aborted call rejects');
