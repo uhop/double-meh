@@ -597,8 +597,10 @@ Response body:
   ids correlate waiters, but _unclaimed_ parts — server-added prefetches, payloads from foreign
   endpoints — need the request identity to adopt-seed the cache and to key the Cache API
   write-through. A part without a waiter and without a `url` is dropped.
-- Part bodies by content type: JSON types ride **inline** (that's the compression-locality payoff);
-  `text/*` as strings; binary as base64 with `"encoding": "base64"` (discouraged — bundling targets
+- Part bodies by content type: JSON types ride **inline** (that's the compression-locality payoff),
+  except a JSON value that is itself a string, which rides as its raw JSON text, since an inline
+  string means text to every decoder _(2026-11-28; it used to arrive as bare text)_; `text/*` as
+  strings; binary as base64 with `"encoding": "base64"` (discouraged — bundling targets
   JSON APIs). **Base64/binary parts sort last**: correlation is by id, so order is free — keeping
   text parts contiguous preserves the shared-window locality (gzip's 32KB window especially; an
   incompressible span between text parts pushes them out of each other's reach). The same
