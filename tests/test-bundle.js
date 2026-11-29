@@ -820,3 +820,229 @@ test('bundle: a rejected envelope fails every caller, unless asked to retry indi
   t.equal(lenient.counters.envelopes, 1, 'the envelope was attempted once');
   t.equal(lenient.counters.direct, 2, 'then two individual sends');
 });
+
+// QUERY parts: a read that carries a body joins a bundle, and a bundler that refuses it sends it
+// on its own. Each test gets its own instance, since the refusal is remembered per instance.
+
+const QUERY_URL = BASE + '/search';
+
+const queryBundler =
+  (counters, {refuse = false, upstream405 = false, gate = null} = {}) =>
+  async request => {
+    const url = new URL(request.url);
+    if (request.method === 'PUT' && url.pathname === '/bundle') {
+      ++counters.puts;
+      const doc = (counters.lastDoc = JSON.parse(request.body));
+      if (gate) await gate;
+      return bundleResponse(
+        doc.parts.map(part => {
+          if (part.method !== 'QUERY') return partFor(part);
+          if (refuse) {
+            return {
+              id: part.id,
+              url: part.url,
+              status: 405,
+              synthetic: true,
+              headers: {'content-type': 'text/plain'},
+              body: 'method not allowed in a part: QUERY'
+            };
+          }
+          const status = upstream405 ? 405 : 200;
+          const body = upstream405 ? {error: 'no'} : {echo: part.body};
+          return {
+            id: part.id,
+            url: part.url,
+            status,
+            headers: {'content-type': 'application/json'},
+            body
+          };
+        })
+      );
+    }
+    if (request.method === 'QUERY') {
+      ++counters.queries;
+      return json({direct: true});
+    }
+    ++counters.gets;
+    return json(DATA[url.pathname] ?? {miss: true});
+  };
+
+const queryInstance = options => {
+  const dm = isolated();
+  const counters = {puts: 0, gets: 0, queries: 0, lastDoc: null};
+  dm.mock(() => true, queryBundler(counters, options));
+  dm.bundle.url = BASE + '/bundle';
+  return {dm, counters};
+};
+
+test('bundle: a QUERY joins the bundle with its JSON body inline', async t => {
+  const {dm, counters} = queryInstance();
+  const [a, b, g] = await Promise.all([
+    dm.query(QUERY_URL, {q: 'a'}, {bundle: true}),
+    dm.query(QUERY_URL, {q: 'b'}, {bundle: true}),
+    dm.get(BASE + '/a', null, {bundle: true})
+  ]);
+  t.deepEqual([a, b, g], [{echo: {q: 'a'}}, {echo: {q: 'b'}}, DATA['/a']], 'each answer decoded');
+  t.deepEqual(
+    [counters.puts, counters.queries, counters.gets],
+    [1, 0, 0],
+    'one bundle, nothing else'
+  );
+  // parts are built in the order the requests reached the service, not the order of the calls
+  const parts = counters.lastDoc.parts;
+  const queries = parts.filter(part => part.method === 'QUERY');
+  const gets = parts.filter(part => part.method === 'GET');
+  t.deepEqual(
+    queries.map(part => part.body).sort((a, b) => a.q.localeCompare(b.q)),
+    [{q: 'a'}, {q: 'b'}],
+    'each QUERY part carries its own body inline as JSON'
+  );
+  t.ok(
+    queries.every(part => part.headers['content-type'] === 'application/json'),
+    'and its content type'
+  );
+  t.equal(gets.length, 1, 'the GET part is unchanged');
+  t.notOk('body' in gets[0], 'and carries no body');
+});
+
+test('bundle: a QUERY body rides as text when inlining would change it, and bytes as base64', async t => {
+  const {dm, counters} = queryInstance();
+  await Promise.all([
+    dm.query(QUERY_URL, 'plain words', {bundle: true, as: 'text'}),
+    dm.query(QUERY_URL, JSON.stringify('just a string'), {bundle: true, as: 'json'}),
+    dm.query(QUERY_URL, JSON.stringify({a: 1}, null, 2), {bundle: true, as: 'json'}),
+    dm.query(QUERY_URL, new Uint8Array([0, 1, 2]), {bundle: true, as: 'octet'})
+  ]);
+  const parts = counters.lastDoc.parts;
+  const typed = type => parts.filter(part => part.headers['content-type'] === type);
+  t.equal(parts.length, 4, 'all four rode the bundle');
+  t.deepEqual(
+    typed('text/plain').map(part => part.body),
+    ['plain words'],
+    'text as a string'
+  );
+  t.deepEqual(
+    typed('application/json')
+      .map(part => part.body)
+      .sort(),
+    [JSON.stringify({a: 1}, null, 2), '"just a string"'].sort(),
+    'a JSON string, and JSON that reserializes differently, both as their own text'
+  );
+  t.deepEqual(
+    typed('application/octet-stream').map(part => [part.body, part.encoding]),
+    [['AAEC', 'base64']],
+    'bytes as base64'
+  );
+});
+
+test('bundle: a QUERY body that reads only asynchronously goes direct', async t => {
+  const {dm, counters} = queryInstance();
+  await Promise.all([
+    dm.query(QUERY_URL, new Blob(['{"q":"blob"}']), {bundle: true, as: 'json'}),
+    dm.get(BASE + '/a', null, {bundle: true}),
+    dm.get(BASE + '/b', null, {bundle: true})
+  ]);
+  t.equal(counters.queries, 1, 'the Blob QUERY went on its own');
+  t.deepEqual(
+    counters.lastDoc.parts.map(part => part.method),
+    ['GET', 'GET'],
+    'the bundle carried the GETs'
+  );
+});
+
+test('bundle: a bundler that refuses QUERY parts gets them sent directly, then no more', async t => {
+  for (const streaming of [false, true]) {
+    const {dm, counters} = queryInstance({refuse: true});
+    dm.bundle.streaming = streaming;
+    // caching off throughout: a QUERY is cached by its body, so a repeat would never be sent
+    const burst = () =>
+      Promise.all([
+        dm.query(QUERY_URL, {q: 'a'}, {bundle: true, cache: false}),
+        dm.query(QUERY_URL, {q: 'b'}, {bundle: true, cache: false}),
+        dm.get(BASE + '/a', null, {bundle: true, cache: false}),
+        dm.get(BASE + '/b', null, {bundle: true, cache: false})
+      ]);
+    const first = await burst();
+    t.deepEqual(first.slice(0, 2), [{direct: true}, {direct: true}], 'answered directly');
+    t.equal(counters.queries, 2, 'both refused parts were sent on their own');
+    t.equal(counters.lastDoc.parts.length, 4, 'the first bundle offered all four');
+    await burst();
+    t.equal(counters.puts, 2, 'the GETs still bundle');
+    t.deepEqual(
+      counters.lastDoc.parts.map(part => part.method),
+      ['GET', 'GET'],
+      'the second bundle leaves the QUERYs out' + (streaming ? ' (streaming)' : '')
+    );
+    t.equal(counters.queries, 4, 'which go direct at once');
+  }
+});
+
+test("bundle: an upstream's own 405 on a QUERY part is its answer", async t => {
+  const {dm, counters} = queryInstance({upstream405: true});
+  const results = await Promise.allSettled([
+    dm.query(QUERY_URL, {q: 'a'}, {bundle: true}),
+    dm.get(BASE + '/a', null, {bundle: true})
+  ]);
+  t.equal(results[0].reason?.status, 405, 'the 405 reaches the caller as BadStatus');
+  t.equal(counters.queries, 0, 'and nothing is resent');
+});
+
+test('bundle: the answer for an aborted QUERY part seeds nothing', async t => {
+  let open;
+  const gate = new Promise(resolve => (open = resolve));
+  const {dm, counters} = queryInstance({gate});
+  const controller = new AbortController();
+  const aborted = dm.query(QUERY_URL, {q: 'a'}, {bundle: true, signal: controller.signal});
+  const others = Promise.all([
+    dm.get(BASE + '/a', null, {bundle: true}),
+    dm.get(BASE + '/b', null, {bundle: true})
+  ]);
+  for (let i = 0; i < 50 && !counters.puts; ++i) await tick();
+  controller.abort();
+  open();
+  t.equal((await Promise.allSettled([aborted]))[0].status, 'rejected', 'the aborted call rejects');
+  await others;
+  const later = await dm.get(QUERY_URL);
+  t.deepEqual(later, {miss: true}, 'a GET of the same URL is not served the QUERY answer');
+  t.equal(counters.gets, 1, 'it went to the server');
+});
+
+test(
+  'bundle: write-through stores GET parts, never QUERY ones',
+  {skip: typeof caches !== 'undefined'},
+  async t => {
+    const puts = [];
+    globalThis.caches = {open: async () => ({put: async url => void puts.push(url)})};
+    try {
+      const {dm} = queryInstance();
+      dm.bundle.writeThrough = true;
+      await Promise.all([
+        dm.query(QUERY_URL, {q: 'a'}, {bundle: true}),
+        dm.get(BASE + '/a', null, {bundle: true})
+      ]);
+      for (let i = 0; i < 10; ++i) await tick();
+      t.deepEqual(puts, [BASE + '/a'], 'only the GET part was written to the shared tier');
+    } finally {
+      delete globalThis.caches;
+    }
+  }
+);
+
+test('bundle: a plain theDefault covers GETs; a QUERY joins on its own bundle option', async t => {
+  const {dm, counters} = queryInstance();
+  dm.bundle.theDefault = true;
+  await Promise.all([dm.query(QUERY_URL, {q: 'a'}), dm.get(BASE + '/a'), dm.get(BASE + '/b')]);
+  t.equal(counters.queries, 1, 'the QUERY went direct');
+  t.deepEqual(
+    counters.lastDoc.parts.map(part => part.method),
+    ['GET', 'GET'],
+    'the GETs bundled'
+  );
+  dm.bundle.theDefault = options => options.url.startsWith(BASE);
+  await Promise.all([dm.query(QUERY_URL, {q: 'b'}), dm.get(BASE + '/c')]);
+  t.deepEqual(
+    counters.lastDoc.parts.map(part => part.method),
+    ['QUERY', 'GET'],
+    'a default function decides for QUERY too'
+  );
+});

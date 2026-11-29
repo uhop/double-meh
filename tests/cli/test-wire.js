@@ -199,6 +199,28 @@ test('wire: a bundle round-trips through the reference bundler fixture', async t
   });
 });
 
+test('wire: a bundler that refuses QUERY parts gets them sent on their own', async t => {
+  await withTestServer(OPTIONS, async base => {
+    const io = create();
+    io.bundle.url = base + '/--io/bundle?scope=w-bundle-query';
+    const [echoed, etagged] = await Promise.all([
+      io.query(base + '/--io/echo?scope=w-bundle-query', {q: 'wire'}, {bundle: true}),
+      io.get(base + '/--io/etag?scope=w-bundle-query', null, {bundle: true})
+    ]);
+    t.equal(echoed.method, 'QUERY', 'the refused QUERY reached the server on its own');
+    t.deepEqual(JSON.parse(echoed.body), {q: 'wire'}, 'with its body');
+    t.equal(etagged.version, 1, 'the GET part answered through the bundle');
+    const counters = await io.get(base + '/--io/counters?scope=w-bundle-query', null, {
+      cache: false
+    });
+    t.deepEqual(
+      [counters.bundle, counters.echo, counters.etag],
+      [1, 1, 1],
+      'one bundle, then one direct QUERY'
+    );
+  });
+});
+
 test('wire: a streamed bundle resolves each waiter as its part crosses the wire', async t => {
   await withTestServer(OPTIONS, async base => {
     const io = create();

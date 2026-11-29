@@ -448,8 +448,15 @@ export interface Bundle {
    * answers with the buffered `+json`. Default: false.
    */
   streaming: boolean;
-  /** Also write unpacked parts into the Cache API: a cache name, or `true` for "io-shared" (the SW shared tier). */
+  /**
+   * Also write unpacked GET parts into the Cache API: a cache name, or `true` for "io-shared" (the
+   * SW shared tier). A `QUERY` part is never written, since the tier keys by URL alone.
+   */
   writeThrough: boolean | string;
+  /**
+   * Bundle requests that set no `bundle` option. A boolean covers GETs only; a function decides
+   * for a `QUERY` too.
+   */
   theDefault: ServiceDefault;
   isActive: boolean;
   optIn(options: Options): boolean;

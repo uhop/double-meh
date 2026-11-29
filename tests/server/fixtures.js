@@ -169,6 +169,19 @@ export default async function fixtures() {
       const doc = request.body ? await request.json() : null;
       if (!doc || !Array.isArray(doc.parts)) return json({error: 'wrong payload'}, {status: 400});
       const runPart = async part => {
+        // as the real bundler does by default: a part it doesn't run as asked is refused, never
+        // silently run as a GET
+        const method = String(part.method || 'GET').toUpperCase();
+        if (method !== 'GET') {
+          return {
+            id: part.id,
+            url: part.url,
+            status: 405,
+            synthetic: true,
+            headers: {'content-type': 'text/plain'},
+            body: 'method not allowed in a part: ' + method
+          };
+        }
         const sub = new Request(new URL(part.url, request.url), {headers: part.headers || {}});
         let response;
         try {

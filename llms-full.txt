@@ -233,7 +233,7 @@ which is `String(options.variant)` when given, otherwise a sync FNV-1a hash of s
 contributes no body component, because only a hand-over consults its key. A safe verb whose body
 has no stable serialization (stream, `Blob`, `FormData`) yields `undefined` and is refused by both
 `optIn`s, so it is never shared under a bodyless key. There is no automatic substitution of POST
-for QUERY where a server rejects it; a 405 surfaces as `BadStatus`. The bundler is still GET-only.
+for QUERY where a server rejects it; a 405 surfaces as `BadStatus`. A `QUERY` can ride a bundle as a part with its body (see the bundle section).
 
 `io.cache` consults server directives on a narrow rule, in `src/services/cache.js`. Positive
 freshness is knowledge and is used: `max-age` > 0 or a future `Expires` sets the TTL, precedence
@@ -318,7 +318,7 @@ really gets retried. `MockMatcher` is `string | RegExp | ((request, ctx) => bool
 
 ### io.bundle — request bundling
 
-Batches GETs into one request to a bundler endpoint and unbundles by MIME.
+Batches GETs, and QUERYs with their bodies, into one request to a bundler endpoint and unbundles by MIME.
 
 `{url, waitTime, maxSize, minSize, maxWait, streaming, writeThrough, theDefault, isActive, optIn(options), register(config), flush(name?), submit(requests, opts?), fly(targets)}`
 
@@ -336,6 +336,17 @@ by default because the server must flush its compressor per part for anything to
 which costs +25% bytes at 10 parts and +57% at 50 — compression locality being the win bundling
 exists for. Match these content types by essence, never `startsWith`: `BUNDLE_MIME` is a string
 prefix of `BUNDLE_JSONL_MIME`.
+
+QUERY parts (v1, additive): a `QUERY` with `bundle` set (or a `theDefault` function returning true;
+a boolean `theDefault` covers GETs only) becomes a part `{id, url, method: 'QUERY', headers, body,
+encoding?}`; `content-type` joins the part-header whitelist. The body is encoded as a response
+part's: JSON inline only when `JSON.stringify(JSON.parse(text)) === text` and the value isn't a
+string, else the text as a string; `ArrayBuffer`/typed arrays as base64 with `encoding: 'base64'`;
+a `Blob`, stream, or `FormData` body isn't bundled. A synthetic 405 on a QUERY part (a bundler that
+doesn't serve QUERY) sends that request on its own and makes later QUERYs to that bundler URL go
+direct for the instance's lifetime; an upstream's own 405 is the answer (`BadStatus`). A QUERY
+part's answer is never adopt-seeded or written through (both key by URL, which names a GET); the
+client tracks QUERY part ids until their chunk ends, so an aborted QUERY's late answer is dropped.
 
 ## Errors
 

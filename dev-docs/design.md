@@ -554,9 +554,18 @@ Request body — an envelope, not a bare array (extensibility):
 - `id` — client-assigned, unique per bundle; correlation is by id, never by order (enables
   out-of-order/streamed parts later).
 - `headers` — a whitelist rides per part: `accept`, `accept-language`, conditional headers
-  (`if-none-match`, `if-modified-since`). **Auth/cookies never appear inside parts** — the bundler
+  (`if-none-match`, `if-modified-since`), and `content-type` for a `QUERY` part's body. **Auth/cookies never appear inside parts** — the bundler
   propagates them from the outer request (heya's cookie rule, extended to `Authorization`).
-- `method` defaults to GET; v1 bundlers may reject anything else.
+- `method` defaults to GET; v1 bundlers may reject anything else. _(2026-11-28, additive within v1:)_
+  a part may be a `QUERY` with a `body` (and `"encoding": "base64"` for bytes), encoded as a
+  response part's: an inline value is JSON, a string is text. The client inlines JSON only when it
+  reserializes to the same text and isn't a string, so the bundler sends the request's own bytes.
+  `content-type` joins the whitelist. A bundler that doesn't serve `QUERY` (double-meh-bundler's
+  default; `methods: ['GET', 'QUERY']` opts in) answers a synthetic 405, and the client sends that
+  request on its own and stops offering `QUERY` to that bundler URL. A part's answer is keyed by
+  URL, which names a GET, so a `QUERY` part is never adopt-seeded or written through. Ruled by
+  Eugene 2026-11-28 (the double-meh-bundler queue item "Accept `QUERY` parts in the bundle wire
+  format").
 
 Response body:
 
@@ -600,11 +609,12 @@ Response body:
   be cached or revalidated as a unit.
 - `synthetic: true` marks bundler-generated failures; the client maps those to `FailedIO` (transport
   never happened), while a genuine upstream non-2xx part takes the normal `BadStatus` path — the
-  taxonomy split survives bundling.
+  taxonomy split survives bundling. The one exception: a synthetic 405 on a `QUERY` part means the
+  bundler doesn't serve `QUERY`, so the client sends that request on its own.
 
 The send itself is **full-stack recursion**: a regular
 `io.put(bundler.url, doc, {bundle: false, …})` — inspectors (auth), events/`io.inFlight` (per
-_logical_ request), retry (PUT is idempotent, and a bundle of GETs is retry-safe by construction —
+_logical_ request), retry (PUT is idempotent, and a bundle of safe reads, GETs and QUERYs, is retry-safe by construction —
 one reason to keep heya's PUT over POST; the `QUERY` method is the eventual semantic fit), mock, and
 `compress:` on the upstream body all apply. Service ordering: cache → track/dedup → bundle →
 transport — only true misses enter a window, identical GETs collapse on the track key.

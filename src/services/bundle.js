@@ -10,7 +10,51 @@ export const BUNDLE_JSONL_MIME = 'application/vnd.double-meh.bundle+jsonl';
 const essence = type => type.split(';')[0].trim();
 
 // the whitelist that rides per part: identity + conditionals; auth/cookies stay on the outer request
-const PART_HEADERS = ['accept', 'accept-language', 'if-none-match', 'if-modified-since'];
+const PART_HEADERS = [
+  'accept',
+  'accept-language',
+  'if-none-match',
+  'if-modified-since',
+  'content-type'
+];
+const jsonRe = /^application\/(?:[\w.+-]+\+)?json\b/;
+
+// a part's body has to be in hand when the parts are built; a Blob, a stream, or FormData is not
+const encodable = body =>
+  body == null ||
+  typeof body === 'string' ||
+  body instanceof ArrayBuffer ||
+  ArrayBuffer.isView(body);
+
+const toBase64 = bytes => {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+};
+
+// encoded as a response part's body is: an inline value is JSON, a string is text, base64 is
+// bytes. JSON goes inline only when it reserializes to the same text, so the bundler sends the
+// bytes this request would have sent; a JSON string never does, since an inline string is text.
+const encodePartBody = request => {
+  const body = request.body;
+  if (body == null) return {};
+  if (typeof body === 'string') {
+    if (jsonRe.test(essence(request.headers.get('content-type') || ''))) {
+      try {
+        const value = JSON.parse(body);
+        if (typeof value !== 'string' && JSON.stringify(value) === body) return {body: value};
+      } catch {}
+    }
+    return {body};
+  }
+  const bytes =
+    body instanceof ArrayBuffer
+      ? new Uint8Array(body)
+      : new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+  return {body: toBase64(bytes), encoding: 'base64'};
+};
 
 const matches = (match, url) =>
   match == null ||
@@ -64,6 +108,11 @@ export const installBundle = io => {
   let counter = 0;
   const byId = new Map();
   const pools = new Map();
+  // the ids sent as QUERY parts, until their chunk ends: an answer whose waiter is gone (an
+  // abort) carries only its URL, and must not be stored as that URL's GET
+  const queryIds = new Set();
+  // bundler URLs that answered a QUERY part with a synthetic 405; bounded by the bundlers
+  const refusesQuery = new Set();
 
   const bundlers = [];
 
@@ -125,8 +174,15 @@ export const installBundle = io => {
         const value = waiter.request.headers.get(name);
         if (value != null) headers[name] = value;
       }
-      return {id: waiter.id, url: waiter.request.url, method: 'GET', headers};
+      const {method, url} = waiter.request;
+      if (method === 'GET') return {id: waiter.id, url, method, headers};
+      queryIds.add(waiter.id);
+      return {id: waiter.id, url, method, headers, ...encodePartBody(waiter.request)};
     });
+
+  const forget = waiters => {
+    for (const waiter of waiters) queryIds.delete(waiter.id);
+  };
 
   // already-settled waiters are left alone, so a mid-stream failure keeps the parts that landed
   // each request continues down its own chain, as though it had never been bundled
@@ -248,7 +304,9 @@ export const installBundle = io => {
   };
 
   const sendChunk = (cfg, waiters) =>
-    cfg.streaming ? sendStreaming(cfg, waiters) : sendBuffered(cfg, waiters);
+    (cfg.streaming ? sendStreaming(cfg, waiters) : sendBuffered(cfg, waiters)).finally(() =>
+      forget(waiters)
+    );
 
   const flushPool = pool => {
     removePool(pool);
@@ -279,10 +337,13 @@ export const installBundle = io => {
 
   const optIn = options => {
     if (options.stream || options.transport || options.bust) return false;
-    if ((options.method || 'GET').toUpperCase() !== 'GET') return false;
+    const method = (options.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'QUERY') return false;
     if (options.bundle !== undefined) return !!options.bundle;
     const d = io.bundle.theDefault;
-    return typeof d === 'function' ? !!d(options) : !!d;
+    if (typeof d === 'function') return !!d(options);
+    // a plain default predates QUERY parts, which a bundler serves only once its deployer opts in
+    return method === 'GET' && !!d;
   };
 
   const handle = (request, ctx, next) => {
@@ -295,10 +356,15 @@ export const installBundle = io => {
       }
       return null;
     }
+    const bundlerUrl = configFor(bundler).url;
+    if (request.method !== 'GET' && (refusesQuery.has(bundlerUrl) || !encodable(request.body))) {
+      return null;
+    }
     const name = typeof options.bundle === 'string' ? options.bundle : '';
     const pool = poolOf(bundler, name);
     return new Promise((resolve, reject) => {
-      const waiter = {id: 'b' + ++counter, request, ctx, next, resolve, reject, settled: false};
+      const id = 'b' + ++counter;
+      const waiter = {id, request, ctx, next, resolve, reject, settled: false, bundlerUrl};
       const signal = options.signal;
       if (signal) {
         const drop = () =>
@@ -325,8 +391,14 @@ export const installBundle = io => {
   const applyPart = part => {
     const writeThrough = io.bundle.writeThrough;
     const waiter = part.id != null ? byId.get(part.id) : undefined;
+    // parts are keyed by URL alone, which identifies a GET and never a QUERY
+    const method = waiter ? waiter.request.method : queryIds.has(part.id) ? 'QUERY' : 'GET';
     if (waiter) {
-      if (part.synthetic) {
+      if (part.synthetic && part.status === 405 && method === 'QUERY') {
+        // this bundler doesn't serve QUERY parts: the request goes on its own, and so do later ones
+        refusesQuery.add(waiter.bundlerUrl);
+        settle(waiter, waiter.resolve, Promise.resolve().then(waiter.next));
+      } else if (part.synthetic) {
         settle(
           waiter,
           waiter.reject,
@@ -339,7 +411,7 @@ export const installBundle = io => {
       } else {
         settle(waiter, waiter.resolve, toResponse(part));
       }
-    } else if (part.url && !part.synthetic) {
+    } else if (part.url && !part.synthetic && method === 'GET') {
       // an unclaimed part is a prefetch by definition: adopt-seed it for a future request
       const target = {url: part.url};
       if (part.accept) target.accept = part.accept;
@@ -349,6 +421,7 @@ export const installBundle = io => {
     if (
       writeThrough &&
       typeof caches !== 'undefined' &&
+      method === 'GET' &&
       part.url &&
       !part.synthetic &&
       status >= 200 &&
