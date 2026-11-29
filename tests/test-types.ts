@@ -24,6 +24,7 @@ import io, {
   adopt,
   paginate,
   getByIds,
+  job,
   encoders,
   IOError,
   FailedIO,
@@ -31,7 +32,15 @@ import io, {
   TimedOut,
   isAbort
 } from '../src/index.js';
-import type {Envelope, Options, SseEvent, StreamDuplex, IO} from '../src/index.js';
+import type {
+  Envelope,
+  Options,
+  SseEvent,
+  StreamDuplex,
+  IO,
+  JobAdapter,
+  JobState
+} from '../src/index.js';
 
 // The checkers below are declared, never invoked: `tsc` verifies the annotations, nothing
 // runs (calling a verb would fire a real request). The tests record them as assertions.
@@ -62,6 +71,7 @@ const checkUpdate: IO['update'] = update;
 const checkAdopt: IO['adopt'] = adopt;
 const checkPaginate: IO['paginate'] = paginate;
 const checkGetByIds: IO['getByIds'] = getByIds;
+const checkJob: IO['job'] = job;
 const checkEncoders: IO['encoders'] = encoders;
 
 // The method declares the return shape; options tune behavior, never shape.
@@ -88,6 +98,13 @@ const checkRemoveVerb = (url: string): Promise<unknown> => remove(url, null);
 const checkPaginated = (url: string): AsyncIterableIterator<{id: number}> =>
   paginate<{id: number}>(url);
 const checkUpdated = (url: string): Promise<{v: number}> => update<{v: number}>(url, prev => prev);
+const checkJobResult = (url: string): Promise<{answers: number[]}> =>
+  job<{answers: number[]}>(url, {requests: []}, {idempotencyKey: true, deadline: 60000});
+const checkJobWait = (monitor: URL): Promise<unknown> =>
+  job.wait(monitor, {onStatus: env => void env.status, job: {pacing: () => 0}});
+const checkJobState = (adapter: JobAdapter, env: Envelope): JobState => adapter.state(env);
+const checkJobDefaults = (): number[] => [job.deadline, job.schedule.initial];
+const checkJobFailure = (error: IOError): Envelope | undefined => error.envelope;
 
 // The error taxonomy is a class hierarchy carrying the envelope contract.
 const checkAbort = (error: unknown): boolean => isAbort(error);

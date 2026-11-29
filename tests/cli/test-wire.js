@@ -39,6 +39,39 @@ test('wire: a stalled fetch is aborted at its attempt limit and retried', async 
   });
 });
 
+test('wire: a job whose monitor answers 303 resolves with the result it points at', async t => {
+  await withTestServer(OPTIONS, async base => {
+    const io = create();
+    const redirected = [];
+    const data = await io.job(
+      base + '/--io/job?scope=w-job&polls=2',
+      {requests: [1]},
+      {deadline: 4000, onStatus: env => redirected.push(env.response.redirected)}
+    );
+    t.deepEqual(data, {answers: [42]}, 'the result the 303 pointed at');
+    t.deepEqual(redirected, [false, false, true], 'two running polls, then the followed 303');
+    const counters = await io.get(base + '/--io/counters?scope=w-job', null, {cache: false});
+    t.equal(counters['job-result'], 1, 'the redirect read the result, and nothing read it again');
+  });
+});
+
+test('wire: a job deadline aborts a status poll stalled on the wire', async t => {
+  await withTestServer(OPTIONS, async base => {
+    const io = create();
+    const started = Date.now();
+    let error = null;
+    try {
+      await io.job.wait(base + '/--io/stall?scope=w-job-stall&times=1&ms=5000', {deadline: 200});
+    } catch (e) {
+      error = e;
+    }
+    t.ok(error instanceof io.TimedOut, 'TimedOut');
+    t.ok(Date.now() - started < 2000, 'at the deadline, long before the server answers');
+    const counters = await io.get(base + '/--io/counters?scope=w-job-stall', null, {cache: false});
+    t.equal(counters.stall, 1, 'the one poll reached the server and was cut off there');
+  });
+});
+
 test('wire: filesystem cache persists across instances', async t => {
   await withTestServer(OPTIONS, async base => {
     const directory = await tempDir();

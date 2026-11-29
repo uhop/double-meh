@@ -281,6 +281,19 @@ multi-value). `url\`\`` tagged template for sanitized interpolation stays.
   `links.next` / the opaque `cursor` and stops on absence. Encodes "page by `items.length`, never by
   your requested limit." _(built 2026-07-03: body links → cursor → offset arithmetic → header
   `Link`, per-response; short/empty pages and `total` end offset mode; repeats throw `FailedIO`.)_
+- **Async request-reply — `io.job`** _(built 2026-11-28; design and rulings in the vault note
+  `projects/double-meh/design/async-request-reply-helper.md`)_. POST a job, follow the monitor its
+  202 names (`Location`, else `status_url`), and resolve with the results. It runs its own loop in
+  `helpers.js`, since the retry service's polling mode re-sends one URL, judges the raw `Response`,
+  and sleeps through an abort. Polls pass `cache: false`, because a cached "running" never changes
+  (measured: four polls, one server hit). The results read does too: a read made while the job ran
+  may have cached a partial result under the same URL, as apodictum serves one. Pacing is `Retry-After` first, then the server's `poll`
+  block or `io.job.schedule`, with jitter local to the helper. Only terminal states are named, so an
+  unknown status keeps polling. A followed 303 is done, since `fetch` reports it as a redirected 200.
+  `deadline` counts from the submit, defaults to `Infinity`, and is a hard stop: one timer combined
+  with the caller's signal aborts the request in flight or the wait, and the call throws `TimedOut`.
+  Neither a deadline nor an abort cancels the server's job. The wire reading is `io.job.adapter`
+  (`monitor`, `pacing`, `state`, `result`), replaceable per call.
 - **Record streaming (decode side) — `io.records`** _(built 2026-07-03)_.
   `io.records.get/post(url, data?, options?)` → a lazy async iterable of **parsed records**; the
   request fires on first iteration. Framing is negotiated from the response content type — JSONL /

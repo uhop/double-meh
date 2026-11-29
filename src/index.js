@@ -57,6 +57,7 @@ export const bundle = io.bundle;
 export const update = io.update;
 export const paginate = io.paginate;
 export const getByIds = io.getByIds;
+export const job = io.job;
 export const encoders = io.encoders;
 export const stream = io.stream;
 export const records = io.records;

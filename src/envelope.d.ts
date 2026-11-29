@@ -16,6 +16,8 @@ export declare function isAbort(error: unknown): boolean;
 
 export declare class IOError extends Error {
   options?: Options;
+  /** Set by `io.job` on a failed or cancelled job: the last status envelope. */
+  envelope?: Envelope;
   constructor(message?: string, options?: Options, errorOptions?: ErrorOptions);
 }
 

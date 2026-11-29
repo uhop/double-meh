@@ -508,6 +508,74 @@ export interface GetByIds {
   urlLimit: number;
 }
 
+/** Where a job stands, as `JobAdapter.state` reads a status envelope. */
+export type JobState = 'pending' | 'done' | 'failed' | 'cancelled';
+
+/** The fallback poll schedule, in ms, for a server that sends no `Retry-After`. */
+export interface JobSchedule {
+  /** The first wait. Default: 500. */
+  initial: number;
+  /** Each later wait is the previous one times this. Default: 1.5. */
+  factor: number;
+  /** No wait is longer, `Retry-After` included. Default: 30000. */
+  max: number;
+  /** Each scheduled wait moves by a random amount up to this, either way. Default: 250. */
+  jitter: number;
+}
+
+/**
+ * How `io.job` reads a server's wire shape. The defaults speak the `status_url`, `results_url`,
+ * and `poll` contract, a 303 to the result, and a resource that answers 202 until it is done.
+ * Replace a function for another shape, for the instance or per call through `options.job`.
+ */
+export interface JobAdapter {
+  /** The status monitor named by a 202: `Location`, else the body's `status_url`. */
+  monitor(env: Envelope): string | undefined;
+  /**
+   * The ms to wait before the next poll: `Retry-After` when the last answer has one, else the
+   * schedule, from the submit body's `poll` block over `io.job.schedule`. `attempt` counts from 0.
+   */
+  pacing(env: Envelope, attempt: number, submitted: Envelope | undefined): number;
+  /**
+   * A redirected answer is done. Else the body's `status` (or `job.status`) is read against the
+   * terminal values, and any other value is pending. With no status field, a 202 is pending and
+   * anything else is done.
+   */
+  state(env: Envelope): JobState;
+  /** The result of a done job: a URL to read, or the data itself. */
+  result(env: Envelope): {url: string} | {data: unknown};
+}
+
+export interface JobOptions extends Overrides {
+  /**
+   * The ms the whole job may take, counted from the submit (or from the `io.job.wait` call). At
+   * the deadline the request in flight or the wait is aborted, and the call rejects with
+   * `TimedOut`; the server's job keeps running. `Infinity`, or a value past the timer range
+   * (2^31 - 1 ms), is no limit. Default: `io.job.deadline`.
+   */
+  deadline?: number;
+  /** Called with each status envelope, the last one included. */
+  onStatus?(env: Envelope): void;
+  /** Replaces adapter functions for this call. */
+  job?: Partial<JobAdapter>;
+}
+
+/**
+ * The async request-reply pattern: POST a job, poll the status monitor its 202 names at the pace
+ * the server asks for, and resolve with the job's results. A failed or cancelled job rejects with
+ * an `IOError` whose `envelope` is the last status. An abort stops the polling and leaves the
+ * server's job running.
+ */
+export interface Job {
+  <T = unknown>(url: Target, data?: unknown, options?: JobOptions): Promise<T>;
+  /** Follows a job submitted earlier, by its status monitor; the first poll goes out at once. */
+  wait<T = unknown>(monitor: string | URL, options?: JobOptions): Promise<T>;
+  adapter: JobAdapter;
+  schedule: JobSchedule;
+  /** The default `deadline`, in ms. Default: `Infinity`. */
+  deadline: number;
+}
+
 export interface IO extends Verbs {
   <T = unknown>(url: Target, data?: unknown, options?: Overrides): Promise<T>;
   full: FullNamespace;
@@ -527,6 +595,7 @@ export interface IO extends Verbs {
   update<T = unknown>(target: Target, fn: UpdateFn<T>, options?: Overrides): Promise<T>;
   paginate<T = unknown>(url: Target, data?: unknown, options?: Overrides): AsyncIterableIterator<T>;
   getByIds: GetByIds;
+  job: Job;
   encoders: CompressionEncoders;
   /** Fulfills a key from a response obtained elsewhere. Honored for any verb, consumed once; only a GET is cached. */
   adopt(options: Target, source: Promise<Response> | Response): Promise<Envelope>;

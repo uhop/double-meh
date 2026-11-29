@@ -40,6 +40,7 @@ export declare const update: IO['update'];
 export declare const adopt: IO['adopt'];
 export declare const paginate: IO['paginate'];
 export declare const getByIds: IO['getByIds'];
+export declare const job: IO['job'];
 export declare const encoders: IO['encoders'];
 export {installCodeForward} from './code-forward.js';
 
@@ -65,5 +66,10 @@ export type {
   RecordsOverrides,
   SseEvent,
   SseOverrides,
+  Job,
+  JobAdapter,
+  JobOptions,
+  JobSchedule,
+  JobState,
   IO
 } from './types.js';

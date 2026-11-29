@@ -13,7 +13,7 @@ src/                      # Source code (plain ESM, no build step; published as-
 ├── io.js                 # Core pipeline + createIO() factory (verbs, run, dispatch, events)
 ├── envelope.js           # Response envelope + error taxonomy (IOError/FailedIO/TimedOut/BadStatus)
 ├── key.js                # URL building, canonicalization, request identity (makeKey)
-├── helpers.js            # io.update() (conditional RMW), io.paginate() (row iterator), io.getByIds()
+├── helpers.js            # io.update() (conditional RMW), io.paginate() (row iterator), io.getByIds(), io.job() (async request-reply)
 ├── encoders.js           # io.encoders registry + compress option (gzip/deflate via CompressionStream)
 ├── encoders/
 │   └── zlib.js           # Opt-in br/zstd via node:zlib (kept out of browser bundles)

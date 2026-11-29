@@ -72,6 +72,28 @@ export default async function fixtures() {
       return json({stalled: true});
     },
 
+    // a job: the POST answers 202 with the monitor, which reads "running" for `polls` reads and
+    // then sends the reader to the result with 303, the way the async request-reply pattern does
+    job: (request, url, state) => {
+      const scope = encodeURIComponent(url.searchParams.get('scope') || 'default');
+      const polls = Number(url.searchParams.get('polls')) || 2;
+      if (request.method === 'POST') {
+        return json(
+          {status: 'queued', poll: {initial_ms: 10, factor: 1, max_ms: 10, jitter_ms: 0}},
+          {status: 202, headers: {location: `/--io/job?scope=${scope}&polls=${polls}`}}
+        );
+      }
+      state.jobPolls = (state.jobPolls || 0) + 1;
+      if (state.jobPolls <= polls)
+        return json({status: 'running'}, {headers: {'retry-after': '0'}});
+      return new Response(null, {
+        status: 303,
+        headers: {location: `/--io/job-result?scope=${scope}`}
+      });
+    },
+
+    'job-result': () => json({answers: [42]}),
+
     etag: async (request, url, state) => {
       if (request.method === 'PUT') {
         const expected = request.headers.get('if-match');
