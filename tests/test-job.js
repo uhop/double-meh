@@ -1,5 +1,5 @@
 import test from 'tape-six';
-import {io, json, serve, reset} from './helper.js';
+import {io, isolated, json, serve, reset} from './helper.js';
 
 const fast = {pacing: () => 1};
 
@@ -382,4 +382,64 @@ test('job: adapter functions given per call replace the defaults', async t => {
   );
   t.deepEqual(data, [7], 'the vendor shape, read by the caller functions');
   await reset();
+});
+
+// the recipe in the wiki's "Cookbook: adapting endpoints" § Adapt a job API: its inspectors and
+// options as written, plus a deadline so a regression fails instead of polling forever
+test('job: inspectors adapt a server that takes a PUT and has a shape of its own', async t => {
+  const dm = isolated();
+  const log = [];
+  let submits = 0;
+  let polls = 0;
+  dm.mock(
+    () => true,
+    request => {
+      const url = new URL(request.url);
+      log.push(request.method + ' ' + url.pathname + (request.body ? ' ' + request.body : ''));
+      if (url.pathname === '/tasks') {
+        if (request.headers.get('idempotency-key') == null) return json(null, {status: 400});
+        // the first submit fails: retry sees a POST, so it takes retry and the key together
+        if (++submits === 1) return json({error: 'busy'}, {status: 503});
+        const poll = {initial_ms: 1, factor: 1, max_ms: 1, jitter_ms: 0};
+        return json({ticket: 't1', poll}, {status: 202, headers: {location: '/tasks/t1'}});
+      }
+      if (url.pathname === '/tasks/t1') {
+        const state = ++polls < 3 ? 'RUNNING' : 'FINISHED';
+        return json({state, output_href: '/tasks/t1/output'}, {headers: {'retry-after': '0'}});
+      }
+      return json({items: [7, 8]});
+    }
+  );
+  dm.inspect.request(request => {
+    const {requests} = JSON.parse(String(request.body));
+    return {...request, method: 'PUT', body: JSON.stringify({tasks: requests})};
+  }, /^https:\/\/vendor\.example\.com\/tasks(\?|$)/);
+  dm.inspect.response(envelope => {
+    const body = envelope.data;
+    if (body?.state) {
+      const status = {RUNNING: 'running', FINISHED: 'done', FAILED: 'failed'}[body.state];
+      envelope.data = {status: status ?? body.state, results_url: body.output_href};
+    } else if (Array.isArray(body?.items)) {
+      envelope.data = {answers: body.items};
+    }
+  }, 'https://vendor.example.com/');
+
+  const results = await dm.job(
+    'https://vendor.example.com/tasks',
+    {requests: [1, 2]},
+    {retry: true, idempotencyKey: true, deadline: 5000}
+  );
+  t.deepEqual(results, {answers: [7, 8]}, 'the results, mapped into the house shape');
+  t.deepEqual(
+    log,
+    [
+      'PUT /tasks {"tasks":[1,2]}',
+      'PUT /tasks {"tasks":[1,2]}',
+      'GET /tasks/t1',
+      'GET /tasks/t1',
+      'GET /tasks/t1',
+      'GET /tasks/t1/output'
+    ],
+    'the submit went out as a PUT in its own shape, retried once; the reads stayed GETs'
+  );
 });
