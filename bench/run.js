@@ -1,8 +1,4 @@
-// The measurement core of nano-bench carries no `node:` import as of 2026-09-19, so a browser needs
-// neither a shim nor an import map. That change is not released yet, so this points at the sibling
-// checkout rather than at node_modules; switch the specifier back to
-// '../node_modules/nano-benchmark/src/index.js' once a published version carries it.
-import {compare, median} from '../../nano-bench/src/index.js';
+import {compare, median} from '../node_modules/nano-benchmark/src/index.js';
 
 import {candidates} from './backends.js';
 
@@ -125,5 +121,10 @@ export const run = async ({question, operation, bodyBytes = 2048, keyCount = 20,
     out.append(el('h2', 'not measured'));
     out.append(table(['backend', 'why'], skipped));
   }
-  for (const storage of open) await storage.clear().catch(() => {});
+  // the storage contract lets clear() answer synchronously, as memory and web storage do
+  for (const storage of open) {
+    try {
+      await storage.clear();
+    } catch {}
+  }
 };
