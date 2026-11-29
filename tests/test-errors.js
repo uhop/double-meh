@@ -64,9 +64,10 @@ test('an empty JSON body decodes as undefined', async t => {
 
 test('BadStatus carries the inspected envelope data', async t => {
   serve(() => json({code: 'X_FAILED'}, {status: 500}));
-  io.inspect.response(envelope => {
+  const normalize = envelope => {
     envelope.data = {normalized: true, original: envelope.data};
-  });
+  };
+  io.inspect.response(normalize);
   try {
     await io.get('https://example.com/norm');
     t.fail('expected a throw');
@@ -74,7 +75,9 @@ test('BadStatus carries the inspected envelope data', async t => {
     t.ok(error instanceof io.BadStatus, 'BadStatus');
     t.ok(error.data.normalized, 'inspector-normalized data on the error');
   } finally {
-    io.responseInspectors.length = 0;
+    // the instance is shared: the bundle service's own inspector sits in the same list
+    const index = io.responseInspectors.findIndex(entry => entry.fn === normalize);
+    if (index >= 0) io.responseInspectors.splice(index, 1);
   }
   await reset();
 });

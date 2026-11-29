@@ -23,7 +23,7 @@ npm install
 - **Test:** `npm test` (runs `tape6 --flags FO`)
 - **Test (Bun):** `npm run test:bun`
 - **Test (Deno):** `npm run test:deno`
-- **Test (sequential):** `npm run test:seq` (also `test:seq:bun`, `test:seq:deno`)
+- **Test (sequential):** `npm run test:seq` (also `test:seq:bun`, `test:seq:deno`). These run every file in one process, so state a file leaves on the shared `io` reaches the files after it; a test removes only the entries it added (the suite-hygiene test refuses emptying a registry). One known failure, not ours: `test:seq:deno` fails `channel: a connected SW is the fan-out hub` with `TypeError: expected i32` from Deno's own `BroadcastChannel.postMessage` once any CommonJS file has loaded earlier in the process (`tests/cli/test-cjs.cjs`, or one that only requires `tape-six`; Deno 2.9.8, checked 2026-11-29). `test:deno` isolates files and passes. Leave it.
 - **Test (single file):** `node tests/test-<name>.js`
 - **Test (browser, Chromium via Playwright):** `npm run test:browser`; `npm run test:browser:h2` adds HTTP/2 (enables the duplex upload-streaming suite)
 - **Install the browser it needs:** `npm run browser:install` (once per machine). Nothing downloads at install time: `.npmrc` sets `ignore-scripts=true`, which blocks `tape-six-playwright`'s postinstall on every npm version. Do not swap it for `package.json`'s `allowScripts` — that field needs npm 11.16+, so the npm 10.9 that Node 22 bundles ignores it silently and the postinstall runs anyway.
