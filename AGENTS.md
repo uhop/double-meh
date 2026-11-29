@@ -54,7 +54,7 @@ double-meh/
 │   ├── code-forward.js   # __doubleMeh prelude protocol
 │   ├── sw.js             # Opt-in page half of the SW contract (io:hello, 'sw' transport, invalidation channel)
 │   ├── services/         # track, cache, retry, mock, bundle
-│   ├── storage/          # cache backends: memory (default), fs, sqlite, cache-api
+│   ├── storage/          # cache backends: memory, fs, sqlite, cache-api, indexed-db, web-storage, opfs; auto.js is the default ladder
 │   └── transports/       # fetch
 ├── tests/                # Universal test files; cli/ = runtime-only, web/ = browser-only, server/ = wire fixtures
 ├── dev-docs/             # Internal developer documentation (design.md)
@@ -94,7 +94,7 @@ One pipeline: `verb sugar → prepare → request inspectors → track (run-leve
 onion (cache → retry → mock) → transport → decode → envelope → response inspectors`. The method
 declares the return shape (`io.get` → data, `io.full.get` → envelope, `io.stream.*` →
 stream/duplex); options tune behavior, never shape. Cache and track are on by default for plain
-GETs (opt out per request or via `theDefault`). The default export is one shared configured
+GETs and QUERYs (opt out per request or via `theDefault`). The default export is one shared configured
 instance; `io.create()` makes an isolated one. Details: [ARCHITECTURE.md](./ARCHITECTURE.md) and
 [dev-docs/design.md](./dev-docs/design.md).
 

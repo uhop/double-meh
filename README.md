@@ -19,7 +19,7 @@ Why it might be for you:
 - **One envelope contract.** `{data, status, ok, headers, response}` plus lazily-parsed validators,
   `Link` pagination, `Retry-After`, `Server-Timing` — and a thrown `BadStatus` carries the _same_
   shape, so error handling reads like success handling.
-- **Composable services.** In-flight dedup and an app-governed cache (both on by default for GETs),
+- **Composable services.** In-flight dedup and an app-governed cache (both on by default for GETs and QUERYs),
   verb-safety-aware retry, and a mock service that runs through the real pipeline — your tests need
   no server, and a mocked 503 really gets retried.
 - **Web-native streaming, both directions.** Response streams, request streams, and
@@ -85,7 +85,7 @@ const envelope = await response; // status/headers arrive before the body drains
 
 ## The lay of the land
 
-- **Verbs**: `get`, `head`, `post`, `put`, `patch`, `delete` (+ `del`/`remove`), `options` — on the
+- **Verbs**: `get`, `head`, `post`, `put`, `patch`, `delete` (+ `del`/`remove`), `options`, `query` — on the
   callable `io`, mirrored under `io.full` (envelopes) and `io.stream` (streams/duplexes). A reusable
   options bag makes an [endpoint descriptor](https://github.com/uhop/double-meh/wiki/Core-API)
   shared across verbs.
@@ -131,6 +131,7 @@ feature parity map is in the wiki:
 
 ## Release history
 
+- 1.3.0 _The browser cache now persists by default (IndexedDB first, a behavior change: clear it on sign-out), `io.query` sends RFC 10008 `QUERY` reads that cache and bundle, and `io.job` follows a long-running server job to its results._
 - 1.2.0 _Streamed bodies over the `sw` transport, a malformed SSE `retry:` no longer storms reconnects, and `{transport: 'sw'}` resolves relative URLs against the page._
 - 1.1.1 _`io.paginate` no longer loops forever when a server's `offset` fails to advance._
 - 1.1.0 _Streamed bundles: `io.bundle.streaming` resolves each waiter as its part arrives._

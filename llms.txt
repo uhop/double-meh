@@ -87,7 +87,7 @@ Notable:
 ## Services
 
 Response-level middleware in a priority onion; each opts in per request (its own option wins) or by
-`theDefault` (boolean or predicate). Cache and track are on by default for plain GETs.
+`theDefault` (boolean or predicate). Cache and track are on by default for plain GETs and QUERYs.
 
 - `io.track` — run-level GET dedup at the decoded-envelope level, plus `adopt`. Cancellation is refcounted: a caller's abort detaches only that caller; the wire aborts when the last waiter leaves.
 - The hand-over is verb-agnostic by design and takes no view on semantics; in practice a non-GET hand-over is a read that does not fit a GET (a bundle request, a large search body, `QUERY`). A state-changing call is possible and runs on every page load whether or not the application asks for it.
@@ -99,7 +99,7 @@ Response-level middleware in a priority onion; each opts in per request (its own
 - `io.cache` — app-governed cache: `storage`, `defaultTtl`, `remove(pattern)`, `clear()`, `sweep()`, `save()`, `idle()`. Honors `Vary`, revalidates with 304.
 - `io.retry` — verb-safety-aware: `retries`, `initDelay`, `maxDelay`, `nextDelay()`, `attemptTimeout` (`0`, off).
 - `io.mock(matcher, callback)` — serverless mocking through the real pipeline, so a mocked 503 really gets retried.
-- `io.bundle` — batches GETs into one request to a bundler endpoint: `url`, `waitTime`, `maxSize`, `minSize`, `maxWait`, `streaming`, `writeThrough`, `register(config)`, `flush(name?)`, `submit(requests)`, `fly(targets)`. `streaming: true` (default false) asks for the `…bundle+jsonl` framing and resolves each waiter as its part arrives, in completion order; it costs server-side compression, so it is opt-in. A `QUERY` joins with its own `bundle` option (a boolean `theDefault` covers GETs only) as a part with its body; a bundler that answers a QUERY part with a synthetic 405 gets that request sent on its own, and later QUERYs to it go direct.
+- `io.bundle` — batches GETs, and QUERYs with their bodies, into one request to a bundler endpoint: `url`, `waitTime`, `maxSize`, `minSize`, `maxWait`, `streaming`, `writeThrough`, `register(config)`, `flush(name?)`, `submit(requests)`, `fly(targets)`. `streaming: true` (default false) asks for the `…bundle+jsonl` framing and resolves each waiter as its part arrives, in completion order; it costs server-side compression, so it is opt-in. A `QUERY` joins with its own `bundle` option (a boolean `theDefault` covers GETs only) as a part with its body; a bundler that answers a QUERY part with a synthetic 405 gets that request sent on its own, and later QUERYs to it go direct.
 
 ## Errors
 
