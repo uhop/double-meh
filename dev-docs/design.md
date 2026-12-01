@@ -406,7 +406,8 @@ decoded **envelope** — so the body is decoded **once** and every concurrent ca
 `heya/io` shared the decoded result for the same reason.) It is **GET-only and skips `stream: true`** — a
 stream is single-consumer, so it can't be handed to two readers (matching the original "streams aren't
 deduped" behavior). On by default; `io.track.detach()` turns it off. `io.adopt` / `fly` / `arrived` build
-on its deferreds, which resolve to envelopes via `io.toEnvelope`. _(built 2026-07-04:)_ cancellation is
+on its deferreds; `io.adopt` resolves one by running the pipeline with the handed-over response
+answering at the cache's level (priority 50), so inspectors, events, and the services above see it. _(built 2026-07-04:)_ cancellation is
 **refcounted** — the wire request runs on the entry's own `AbortController`; a caller's abort detaches
 only that caller (its promise rejects with its own error), and the wire aborts when the last waiter
 leaves. This replaced the earlier shared fate where the leader's abort rejected all followers.
@@ -770,7 +771,7 @@ Two channels, both via a well-known global the library drains on load:
 Primitives: **`fly(target)`** registers a request as in-flight (a `track` deferred, so app code waits
 instead of refetching) and returns the normalized key; **`arrived(target, response)`** delivers a
 response for that `target` (resolves the deferred so waiters adopt it, and — once `cache` is attached —
-stores it durably). `io.adopt(options, promise)` is the promise-based sugar — `fly(options)` then
+stores a successful GET durably). `io.adopt(options, promise)` is the promise-based sugar — `fly(options)` then
 `promise.then(r => arrived(options, r))`. A batch hoist delivers via `bundle.unbundle`. A separate
 `ready` lifecycle **event** fires when the load-time drain completes. (`arrived` is dual-purpose: a queue
 **array** pre-load, the delivery **function** post-load — the prelude tells them apart by `typeof`.)
