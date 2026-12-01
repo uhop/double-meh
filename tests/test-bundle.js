@@ -1033,7 +1033,7 @@ test('bundle: a plain theDefault covers GETs; a QUERY joins on its own bundle op
     ['GET', 'GET'],
     'the GETs bundled'
   );
-  dm.bundle.theDefault = options => options.url.startsWith(BASE);
+  dm.bundle.theDefault = options => new URL(options.url).origin === BASE;
   await Promise.all([dm.query(QUERY_URL, {q: 'b'}), dm.get(BASE + '/c')]);
   t.deepEqual(
     counters.lastDoc.parts.map(part => part.method),
