@@ -1,5 +1,5 @@
 import test from 'tape-six';
-import {io, json, serve, reset} from './helper.js';
+import {io, isolated, json, serve, reset} from './helper.js';
 import {normalizeTarget as normalizeTargetFor} from '../src/key.js';
 
 test('track dedupes concurrent identical GETs', async t => {
@@ -334,4 +334,61 @@ test('holding is keyed, and ordinary traffic is never shared', async t => {
   t.deepEqual(await io.post({url: handed}, {x: 999}), {from: 'prelude'}, 'the hold is taken');
   t.deepEqual(await io.post({url: handed}, {x: 998}), {from: 'network', n: 1}, 'then released');
   await reset();
+});
+
+/** An instance whose network is a mock counting its calls, with a service that sends a 503 again. */
+const pipelined = () => {
+  const dm = isolated();
+  const sent = [];
+  dm.mock(
+    () => true,
+    request => {
+      sent.push([request.method, request.headers.get('authorization')]);
+      return json({from: 'network'});
+    }
+  );
+  dm.attach({
+    name: 'again',
+    priority: 60,
+    handle: async (_request, _ctx, next) => {
+      const response = await next();
+      return response.status === 503 ? next() : response;
+    }
+  });
+  return {dm, sent};
+};
+
+test('adopt runs the request inspectors on the handed-over request', async t => {
+  const {dm, sent} = pipelined();
+  dm.inspect.request(request => void request.headers.set('Authorization', 'Bearer k'));
+  const url = 'https://example.com/adopt-inspected';
+  dm.adopt(url, json({from: 'prelude'}, {status: 503}));
+  t.deepEqual(await dm.get(url), {from: 'network'}, 'sent again with what the inspector set');
+  t.deepEqual(sent, [['GET', 'Bearer k']]);
+});
+
+test('adopt runs the services: one that sends again reaches the network', async t => {
+  const {dm, sent} = pipelined();
+  const url = 'https://example.com/adopt-again';
+  dm.adopt(url, json({from: 'prelude'}, {status: 503}));
+  t.deepEqual(await dm.get(url), {from: 'network'}, "the service's second attempt answered");
+  t.equal(sent.length, 1, 'one request after the hand-over');
+});
+
+test('adopt over a fresh cache entry: the hand-over answers and replaces it', async t => {
+  const {dm, sent} = pipelined();
+  const url = 'https://example.com/adopt-fresh';
+  t.deepEqual(await dm.get(url), {from: 'network'}, 'cached');
+  dm.adopt(url, json({from: 'prelude'}));
+  await dm.cache.idle();
+  t.deepEqual(await dm.get(url), {from: 'prelude'}, 'the cache now holds the hand-over');
+  t.equal(sent.length, 1, 'nothing sent for the hand-over');
+});
+
+test('a handed-over request with a body the target does not carry is never sent again', async t => {
+  const {dm, sent} = pipelined();
+  const url = 'https://example.com/adopt-post';
+  dm.adopt(new Request(url, {method: 'POST', body: '{}'}), json({}, {status: 503}));
+  await t.rejects(dm.post({url}, {x: 1}), dm.FailedIO, 'refused, never sent empty');
+  t.deepEqual(sent, [], 'nothing reached the network');
 });

@@ -131,6 +131,10 @@ export interface RequestContext {
   key: string;
   userSignal?: AbortSignal;
   timeoutSignal?: AbortSignal | null;
+  /** A handed-over response not yet taken: it answers the first attempt in place of the network, so a service that stands for the network (mock, bundle) or answers from storage (cache) steps aside while it is set. */
+  handOver?: Promise<Response> | Response;
+  /** The run fulfills a hand-over (`io.adopt`); a later attempt is a real request. */
+  adopted?: boolean;
 }
 
 export interface ServerTimingMetric {
@@ -604,10 +608,11 @@ export interface IO extends Verbs {
   getByIds: GetByIds;
   job: Job;
   encoders: CompressionEncoders;
-  /** Fulfills a key from a response obtained elsewhere. Honored for any verb, consumed once; only a GET is cached. */
+  /** Fulfills a key from a response obtained elsewhere, through the whole pipeline (inspectors, services, events) with that response as the first attempt's answer. Honored for any verb, consumed once; only a GET is cached. A later attempt is a real request: one whose body the target does not carry fails with `FailedIO`. */
   adopt(options: Target, source: Promise<Response> | Response): Promise<Envelope>;
   toEnvelope(response: Response, options: Target): Promise<Envelope>;
-  run<T = unknown>(options: Target): Promise<Envelope<T>>;
+  /** The raw pipeline run, bypassing option defaults; `handOver` answers its first attempt in place of the network, and the run joins no tracked entry. */
+  run<T = unknown>(options: Target, handOver?: Promise<Response> | Response): Promise<Envelope<T>>;
   makeKey(options: Options): string;
   buildUrl(options: Options): string;
   makeVerb(method: string): Verb;

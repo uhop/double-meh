@@ -12,6 +12,7 @@ import {
 
 const readVerbs = {GET: 1, HEAD: 1, OPTIONS: 1, DELETE: 1};
 const bodylessVerbs = {GET: 1, HEAD: 1, OPTIONS: 1};
+const bodiedVerbs = {POST: 1, PUT: 1, PATCH: 1, QUERY: 1};
 const noResponseBody = {HEAD: 1, OPTIONS: 1};
 const metaVerbs = {HEAD: 1, OPTIONS: 1};
 const verbNames = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'QUERY'];
@@ -334,11 +335,34 @@ export const createIO = () => {
 
   const dispatch = (request, ctx) => {
     const transport = io.transports[ctx.options.transport] || io.defaultTransport;
-    if (!transport)
-      return Promise.reject(new FailedIO('No transport configured', undefined, ctx.options));
-    let next = () => meterUpload(request, ctx, () => Promise.resolve(transport(request, ctx)));
+    const missing = () =>
+      Promise.reject(new FailedIO('No transport configured', undefined, ctx.options));
+    if (!transport && !ctx.handOver) return missing();
+    let next = () => {
+      // the hand-over answers the first attempt in place of the network
+      if (ctx.handOver) {
+        const source = ctx.handOver;
+        ctx.handOver = undefined;
+        return Promise.resolve(source);
+      }
+      if (!transport) return missing();
+      return meterUpload(request, ctx, () => Promise.resolve(transport(request, ctx)));
+    };
+    // a later attempt is a real request, which a target that never carried the body cannot
+    // rebuild: no service sends it on, a mock standing for the network included
+    const unbuildable = ctx.adopted && request.body == null && bodiedVerbs[request.method];
+    const guard = downstream => () =>
+      ctx.handOver
+        ? downstream()
+        : Promise.reject(
+            new FailedIO(
+              'io: a handed-over request has no body to send again',
+              undefined,
+              ctx.options
+            )
+          );
     for (const service of io.services) {
-      const downstream = next;
+      const downstream = unbuildable ? guard(next) : next;
       next = () =>
         Promise.resolve(service.handle(request, ctx, downstream)).then(result =>
           result == null ? downstream() : result
@@ -504,7 +528,7 @@ export const createIO = () => {
     });
   };
 
-  const run = async rawOptions => {
+  const run = async (rawOptions, handOver) => {
     const options = typeof rawOptions === 'string' ? {url: rawOptions} : {...rawOptions};
     const userSignal = options.signal;
     let timeoutSignal = null;
@@ -529,6 +553,12 @@ export const createIO = () => {
       userSignal,
       timeoutSignal
     };
+    // the run that fulfills a hand-over never waits on the entry it fulfills
+    if (handOver !== undefined) {
+      ctx.handOver = handOver;
+      ctx.adopted = true;
+      return execute(request, ctx);
+    }
     const track = io.track;
     const wait = options.track === 'wait';
     // a key reserved by fly() or already adopted is an explicit statement about this exact
