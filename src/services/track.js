@@ -11,6 +11,8 @@ const makeDeferred = () => {
 
 import {bodyKeyOf, normalizeTarget, safeMethods} from '../key.js';
 
+const RUN_WITH_HAND_OVER = Symbol.for('double-meh.runWithHandOver');
+
 export const installTrack = io => {
   const deferred = {};
 
@@ -104,7 +106,7 @@ export const installTrack = io => {
       return response;
     });
     // the pipeline from the cache's level up, with the hand-over as the answer there
-    const work = io.run(options, answer).then(entry.resolve, entry.reject);
+    const work = io[RUN_WITH_HAND_OVER](options, answer).then(entry.resolve, entry.reject);
     // idle() tracks writes that have begun; the save above has not, so register the whole chain
     if (io.cache && typeof io.cache.watch === 'function') io.cache.watch(work);
     return entry.promise;

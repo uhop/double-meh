@@ -607,8 +607,7 @@ export interface IO extends Verbs {
   /** Fulfills a key from a response obtained elsewhere. Honored for any verb, consumed once; only a successful GET is cached, saved in the background. The response answers in place of the cache and every service under it (priority 50 and below) and the transport: a service above sees it as an ordinary call's answer, and a second attempt goes down the whole chain. */
   adopt(options: Target, source: Promise<Response> | Response): Promise<Envelope>;
   toEnvelope(response: Response, options: Target): Promise<Envelope>;
-  /** The raw pipeline run, bypassing option defaults. With `handOver`, it joins no tracked entry, and the response answers once in place of the cache, the services under it, and the transport. */
-  run<T = unknown>(options: Target, handOver?: Promise<Response> | Response): Promise<Envelope<T>>;
+  run<T = unknown>(options: Target): Promise<Envelope<T>>;
   makeKey(options: Options): string;
   buildUrl(options: Options): string;
   makeVerb(method: string): Verb;

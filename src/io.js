@@ -14,6 +14,7 @@ const readVerbs = {GET: 1, HEAD: 1, OPTIONS: 1, DELETE: 1};
 const bodylessVerbs = {GET: 1, HEAD: 1, OPTIONS: 1};
 // the cache's priority: a hand-over stands in for it and every service under it
 const HAND_OVER_PRIORITY = 50;
+const RUN_WITH_HAND_OVER = Symbol.for('double-meh.runWithHandOver');
 const noResponseBody = {HEAD: 1, OPTIONS: 1};
 const metaVerbs = {HEAD: 1, OPTIONS: 1};
 const verbNames = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'QUERY'];
@@ -652,7 +653,9 @@ export const createIO = () => {
       streamDuplex(assemble(url, undefined, opts, name));
   }
 
-  io.run = run;
+  io.run = options => run(options);
+  // io.adopt's route: a hand-over is not an argument a caller can pass
+  io[RUN_WITH_HAND_OVER] = run;
   io.makeVerb = makeVerb;
   io.toEnvelope = (response, options) => {
     const normalized = typeof options === 'string' ? {url: options} : options;
