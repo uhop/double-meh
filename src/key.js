@@ -20,32 +20,52 @@ const hash = text => {
 // only a value whose serialization is stable contributes: a stream cannot be read synchronously,
 // and a Blob or FormData would JSON.stringify to the same "{}" as any other, which is worse than
 // contributing nothing. Those cases declare a `variant` instead, or go unshared.
+const isSearchParams = data =>
+  typeof URLSearchParams !== 'undefined' && data instanceof URLSearchParams;
+
 const stableText = data => {
   if (typeof data === 'string') return data;
-  if (typeof URLSearchParams !== 'undefined' && data instanceof URLSearchParams) {
-    return String(data);
-  }
+  if (isSearchParams(data)) return String(data);
   if (Array.isArray(data)) return JSON.stringify(data);
   if (data && typeof data === 'object') {
     const proto = Object.getPrototypeOf(data);
     if (proto === Object.prototype || proto === null) return JSON.stringify(data);
     return undefined;
   }
-  if (data === null || typeof data !== 'object') return JSON.stringify(data);
+  return JSON.stringify(data);
+};
+
+const headerOf = (headers, name) => {
+  if (!headers) return undefined;
+  if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+    return headers.get(name) || undefined;
+  }
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === name) return value;
+  }
   return undefined;
 };
 
+// the type a hashed body is sent with when the caller names none: JSON for what the pipeline
+// serializes, none for a string or URLSearchParams, which fetch types itself
+const defaultTypeOf = data =>
+  typeof data === 'object' && !isSearchParams(data) ? 'application/json' : undefined;
+
 /**
  * The body's contribution to the key: an explicit `variant` wherever it is given, and otherwise a
- * hash of the request data for a safe method that carries one. An unsafe verb contributes nothing
- * by default, because nothing shares it.
+ * hash of the request data for a safe method that carries one, with the `Content-Type` the caller
+ * names. An unsafe verb contributes nothing by default, because nothing shares it.
  */
 export const bodyKeyOf = options => {
   if (options.variant != null) return String(options.variant);
   const method = (options.method || 'GET').toUpperCase();
   if (!safeMethods[method] || noBody[method] || options.data === undefined) return undefined;
   const text = stableText(options.data);
-  return text === undefined ? undefined : hash(text);
+  if (text === undefined) return undefined;
+  // RFC 10008 §2.7: the media type is part of the query. The type a body gets anyway adds nothing,
+  // so an untyped key stays the one 1.3.0 stored.
+  const type = headerOf(options.headers, 'content-type') ?? options.as;
+  return hash(type && type !== defaultTypeOf(options.data) ? type + '\t' + text : text);
 };
 
 const base = () => (typeof location !== 'undefined' && location ? location.href : undefined);
@@ -164,15 +184,4 @@ export const normalizeTarget = target => {
   return target;
 };
 
-export const acceptOf = options => {
-  if (options.accept) return options.accept;
-  const headers = options.headers;
-  if (!headers) return undefined;
-  if (typeof Headers !== 'undefined' && headers instanceof Headers) {
-    return headers.get('accept') || undefined;
-  }
-  for (const [name, value] of Object.entries(headers)) {
-    if (name.toLowerCase() === 'accept') return value;
-  }
-  return undefined;
-};
+export const acceptOf = options => options.accept || headerOf(options.headers, 'accept');

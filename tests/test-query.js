@@ -1,5 +1,5 @@
 import test from 'tape-six';
-import {io, json, serve, reset} from './helper.js';
+import {io, isolated, json, serve, reset} from './helper.js';
 
 const U = 'https://example.com/search';
 
@@ -96,5 +96,70 @@ test('an unsafe verb is still never shared on its own', async t => {
     [1, 2, 3],
     'each with its own response'
   );
+  await reset();
+});
+
+test("a QUERY's content type is part of its identity", async t => {
+  let calls = 0;
+  serve(request => (++calls, json({type: request.headers.get('content-type')})));
+  const typed = type => io.query(U, 'name = z', {headers: {'Content-Type': type}});
+
+  const [plain, other] = await Promise.all([typed('text/plain'), typed('application/x-other')]);
+  t.equal(calls, 2, 'one body under two types, two requests');
+  t.deepEqual([plain, other], [{type: 'text/plain'}, {type: 'application/x-other'}]);
+  await io.cache.idle();
+
+  t.deepEqual(await typed('text/csv'), {type: 'text/csv'}, 'a third type is a cache miss');
+  t.equal(calls, 3, 'and reaches the wire');
+  t.deepEqual(await typed('text/plain'), {type: 'text/plain'}, 'a repeated type is a hit');
+  t.equal(calls, 3, 'with no request');
+  await reset();
+});
+
+test('the request path and io.makeKey agree on a QUERY key', async t => {
+  const dm = isolated();
+  const keys = [];
+  dm.attach({
+    name: 'spy',
+    priority: 100,
+    handle: (_request, ctx, next) => (keys.push(ctx.key), next())
+  });
+  dm.mock(
+    () => true,
+    () => json({ok: true})
+  );
+  const keyOf = async (data, opts) => {
+    await dm.query(U, data, {cache: false, ...opts});
+    const sent = keys.pop();
+    t.equal(dm.makeKey({method: 'QUERY', url: U, data, ...opts}), sent, 'makeKey agrees');
+    return sent;
+  };
+
+  const bare = await keyOf({q: 'a'});
+  t.equal(await keyOf({q: 'a'}, {headers: {'Content-Type': 'application/json'}}), bare, 'JSON');
+  const other = await keyOf({q: 'a'}, {headers: {'Content-Type': 'application/x-other'}});
+  t.notEqual(other, bare, 'another type is another key');
+  t.equal(await keyOf({q: 'a'}, {headers: {'content-type': 'application/x-other'}}), other);
+  const headers = new Headers({'Content-Type': 'application/x-other'});
+  t.equal(await keyOf({q: 'a'}, {headers}), other, 'a Headers instance');
+  t.notEqual(await keyOf({q: 'a'}, {as: 'text'}), bare, '`as` names a type too');
+  const text = await keyOf('q = a');
+  t.notEqual(await keyOf('q = a', {headers: {'Content-Type': 'text/csv'}}), text, 'a typed string');
+});
+
+test('an untyped QUERY keeps the key 1.3.0 stored', t => {
+  t.equal(
+    io.makeKey({method: 'QUERY', url: 'https://api.example.com/x', data: {q: 'a'}}),
+    'QUERY https://api.example.com/x body=1hq304j'
+  );
+});
+
+test('a typed QUERY hand-over is taken by the call that names the same type', async t => {
+  let calls = 0;
+  serve(() => (++calls, json({from: 'network'})));
+  const headers = {'Content-Type': 'application/x-filter+json'};
+  io.adopt({method: 'QUERY', url: U, data: {q: 'h'}, headers}, json({from: 'prelude'}));
+  t.deepEqual(await io.query(U, {q: 'h'}, {headers}), {from: 'prelude'}, 'the hand-over answered');
+  t.equal(calls, 0, 'nothing reached the wire');
   await reset();
 });

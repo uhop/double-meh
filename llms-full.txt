@@ -229,7 +229,10 @@ in the body, not the query string. It is safe and idempotent, so `track` and `ca
 exactly as for GET -- `safeMethods` in `src/key.js` is the shared gate both read. Its identity
 therefore includes the body: `requestKey` takes a fourth component from `bodyKeyOf(options)`,
 which is `String(options.variant)` when given, otherwise a sync FNV-1a hash of stable request data
-(string, plain object, array, `URLSearchParams`) for a safe body-carrying method. An unsafe verb
+(string, plain object, array, `URLSearchParams`) for a safe body-carrying method, with the
+`Content-Type` the caller names (a header, else `as`, compared as written) hashed in unless it is the
+type the body gets anyway: JSON for an object or array, none for a string or `URLSearchParams`
+(RFC 10008 §2.7; an untyped key is unchanged). An unsafe verb
 contributes no body component, because only a hand-over consults its key. A safe verb whose body
 has no stable serialization (stream, `Blob`, `FormData`) yields `undefined` and is refused by both
 `optIn`s, so it is never shared under a bodyless key. There is no automatic substitution of POST
