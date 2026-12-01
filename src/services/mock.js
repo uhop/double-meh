@@ -22,8 +22,7 @@ export const installMock = io => {
   };
 
   const handle = (request, ctx) => {
-    // a hand-over already stands for the network on this attempt
-    if (ctx.options.mock === false || ctx.handOver) return null;
+    if (ctx.options.mock === false) return null;
     const callback = findMatch(request, ctx);
     return callback ? toResponse(callback(request, ctx)) : null;
   };

@@ -348,8 +348,7 @@ export const installBundle = io => {
 
   const handle = (request, ctx, next) => {
     const options = ctx.options;
-    // a hand-over already answered this attempt, so there is nothing to bundle
-    if (ctx.handOver || !optIn(options)) return null;
+    if (!optIn(options)) return null;
     const bundler = selectBundler(request.url);
     if (!bundler) {
       if (options.bundle) {

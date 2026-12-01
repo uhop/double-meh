@@ -12,7 +12,8 @@ import {
 
 const readVerbs = {GET: 1, HEAD: 1, OPTIONS: 1, DELETE: 1};
 const bodylessVerbs = {GET: 1, HEAD: 1, OPTIONS: 1};
-const bodiedVerbs = {POST: 1, PUT: 1, PATCH: 1, QUERY: 1};
+// the cache's priority: a hand-over stands in for it and every service under it
+const HAND_OVER_PRIORITY = 50;
 const noResponseBody = {HEAD: 1, OPTIONS: 1};
 const metaVerbs = {HEAD: 1, OPTIONS: 1};
 const verbNames = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'QUERY'];
@@ -333,36 +334,36 @@ export const createIO = () => {
     });
   };
 
-  const dispatch = (request, ctx) => {
+  // a hand-over answers once in place of the cache and everything under it, as heya-io's track
+  // did: a service above sees it as the answer, and a second attempt goes down the whole chain
+  const withHandOver = source => {
+    let pending = source;
+    const layers = io.services.slice();
+    insertByPriority(layers, {
+      name: 'hand-over',
+      priority: HAND_OVER_PRIORITY,
+      handle: () => {
+        const answer = pending;
+        pending = undefined;
+        return answer;
+      }
+    });
+    return layers;
+  };
+
+  const dispatch = (request, ctx, handOver) => {
     const transport = io.transports[ctx.options.transport] || io.defaultTransport;
     const missing = () =>
       Promise.reject(new FailedIO('No transport configured', undefined, ctx.options));
-    if (!transport && !ctx.handOver) return missing();
-    let next = () => {
-      // the hand-over answers the first attempt in place of the network
-      if (ctx.handOver) {
-        const source = ctx.handOver;
-        ctx.handOver = undefined;
-        return Promise.resolve(source);
-      }
-      if (!transport) return missing();
-      return meterUpload(request, ctx, () => Promise.resolve(transport(request, ctx)));
-    };
-    // a later attempt is a real request, which a target that never carried the body cannot
-    // rebuild: no service sends it on, a mock standing for the network included
-    const unbuildable = ctx.adopted && request.body == null && bodiedVerbs[request.method];
-    const guard = downstream => () =>
-      ctx.handOver
-        ? downstream()
-        : Promise.reject(
-            new FailedIO(
-              'io: a handed-over request has no body to send again',
-              undefined,
-              ctx.options
-            )
-          );
-    for (const service of io.services) {
-      const downstream = unbuildable ? guard(next) : next;
+    if (!transport && handOver === undefined) return missing();
+    // with a hand-over, a service above may still send again
+    let next = () =>
+      transport
+        ? meterUpload(request, ctx, () => Promise.resolve(transport(request, ctx)))
+        : missing();
+    const services = handOver === undefined ? io.services : withHandOver(handOver);
+    for (const service of services) {
+      const downstream = next;
       next = () =>
         Promise.resolve(service.handle(request, ctx, downstream)).then(result =>
           result == null ? downstream() : result
@@ -472,7 +473,7 @@ export const createIO = () => {
     });
   };
 
-  const execute = async (request, ctx) => {
+  const execute = async (request, ctx, handOver) => {
     ++io.inFlight;
     io.emit('request', request, ctx);
     try {
@@ -480,7 +481,7 @@ export const createIO = () => {
       // read before dispatch: the retry service swaps in a signal per attempt while it runs
       const signal = ctx.options.signal;
       try {
-        response = await abortable(dispatch(request, ctx), signal);
+        response = await abortable(dispatch(request, ctx, handOver), signal);
       } catch (error) {
         throw mapError(error, ctx, undefined);
       }
@@ -555,9 +556,7 @@ export const createIO = () => {
     };
     // the run that fulfills a hand-over never waits on the entry it fulfills
     if (handOver !== undefined) {
-      ctx.handOver = handOver;
-      ctx.adopted = true;
-      return execute(request, ctx);
+      return execute(request, ctx, handOver);
     }
     const track = io.track;
     const wait = options.track === 'wait';

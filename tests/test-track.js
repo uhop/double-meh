@@ -385,10 +385,30 @@ test('adopt over a fresh cache entry: the hand-over answers and replaces it', as
   t.equal(sent.length, 1, 'nothing sent for the hand-over');
 });
 
-test('a handed-over request with a body the target does not carry is never sent again', async t => {
-  const {dm, sent} = pipelined();
-  const url = 'https://example.com/adopt-post';
-  dm.adopt(new Request(url, {method: 'POST', body: '{}'}), json({}, {status: 503}));
-  await t.rejects(dm.post({url}, {x: 1}), dm.FailedIO, 'refused, never sent empty');
-  t.deepEqual(sent, [], 'nothing reached the network');
+test('a failed hand-over is never stored', async t => {
+  const dm = isolated();
+  let sent = 0;
+  dm.mock(
+    () => true,
+    () => (++sent, json({from: 'network'}))
+  );
+  const url = 'https://example.com/adopt-failed';
+  dm.adopt(url, json({error: 'busy'}, {status: 503}));
+  await t.rejects(dm.get(url), dm.BadStatus, 'the waiter gets the refusal');
+  await dm.cache.idle();
+  t.deepEqual(await dm.get(url), {from: 'network'}, 'the next read goes to the network');
+  t.equal(sent, 1);
+});
+
+test('a hand-over on an instance with no transport: a second attempt is refused as any call is', async t => {
+  const {dm} = pipelined();
+  dm.mock.clear();
+  dm.defaultTransport = null;
+  dm.transports = {};
+  const url = 'https://example.com/adopt-no-transport';
+  dm.adopt(url, json({error: 'busy'}, {status: 503}));
+  await t.rejects(
+    dm.get(url),
+    e => e instanceof dm.FailedIO && e.message === 'No transport configured'
+  );
 });

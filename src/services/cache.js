@@ -288,8 +288,7 @@ export const installCache = io => {
   const handle = async (request, ctx, next) => {
     if (!optIn(ctx.options)) return null;
     const key = ctx.key;
-    // a hand-over is the newest answer there is: nothing stored stands in for it, and it is stored
-    let {entry, tier} = ctx.handOver ? {entry: undefined, tier: undefined} : await readAcross(key);
+    let {entry, tier} = await readAcross(key);
     if (entry && !varyMatches(entry, request.headers)) entry = undefined; // another variant: a miss
     if (entry && entry.expiresAt > Date.now()) return toResponse(entry);
     if (entry && entry.etag) request.headers.set('If-None-Match', entry.etag);
