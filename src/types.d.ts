@@ -61,6 +61,11 @@ export interface Options {
     | 'form'
     | 'octet'
     | (string & {});
+  /**
+   * Forces how the body decodes. A named mode other than `'response'` decodes a success only: an
+   * error status's body decodes by its `Content-Type`, so a `BadStatus` carries the server's reason.
+   * `'response'` and a function see every status as it is.
+   */
   decode?: DecodeMode | ((response: Response, options: Options) => unknown);
   /**
    * States this request's identity where the body decides it and the bytes cannot: a streamed,

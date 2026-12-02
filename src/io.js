@@ -395,6 +395,13 @@ export const createIO = () => {
   };
 
   const parseJson = source => source.text().then(text => (text ? JSON.parse(text) : undefined));
+  const forcedReads = new Map([
+    ['json', parseJson],
+    ['text', source => source.text()],
+    ['blob', source => source.blob()],
+    ['arrayBuffer', source => source.arrayBuffer()],
+    ['formData', source => source.formData()]
+  ]);
 
   const decode = (response, options) => {
     if (options.stream) return meter(response, options).body;
@@ -405,21 +412,12 @@ export const createIO = () => {
       return undefined;
     const source = meter(response, options);
     const forced = options.decode;
+    if (typeof forced === 'function') return forced(source, options);
     if (forced) {
-      if (typeof forced === 'function') return forced(source, options);
-      switch (forced) {
-        case 'json':
-          return parseJson(source);
-        case 'text':
-          return source.text();
-        case 'blob':
-          return source.blob();
-        case 'arrayBuffer':
-          return source.arrayBuffer();
-        case 'formData':
-          return source.formData();
-      }
-      throw new TypeError('io: unknown decode mode: ' + forced);
+      const read = forcedReads.get(forced);
+      if (!read) throw new TypeError('io: unknown decode mode: ' + forced);
+      // a refusal's body is the server's reason, so it reads by its Content-Type below
+      if (response.ok) return read(source);
     }
     const contentType = response.headers.get('content-type') || '';
     for (const processor of io.mimeProcessors) {

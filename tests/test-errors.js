@@ -193,20 +193,39 @@ test('problem: unparseable bodies yield undefined', async t => {
   }
 });
 
-test('problem: an opaque forced decode yields undefined', async t => {
-  serve(
-    () =>
-      new Response('{"hidden": true}', {
-        status: 500,
-        headers: {'content-type': 'application/json'}
-      })
+test("problem: a forced decode reads a refusal by its Content-Type, the server's reason", async t => {
+  serve(request =>
+    request.url.endsWith('/ok')
+      ? new Response('zip bytes', {headers: {'content-type': 'application/zip'}})
+      : new Response('{"error": "not yours", "code": "forbidden"}', {
+          status: 403,
+          headers: {'content-type': 'application/json'}
+        })
   );
+  const blob = await io.get('https://example.com/p-blob/ok', null, {decode: 'blob'});
+  t.ok(blob instanceof Blob, 'a success decodes as the call asks');
   try {
-    await io.get('https://example.com/p-blob', null, {decode: 'blob'});
+    await io.get('https://example.com/p-blob/no', null, {decode: 'blob'});
     t.fail('expected a throw');
   } catch (error) {
-    t.equal(error.problem, undefined, 'a Blob is not a parsed envelope');
+    t.deepEqual(error.data, {error: 'not yours', code: 'forbidden'}, 'the refusal parsed');
+    t.deepEqual(error.problem, {error: 'not yours', code: 'forbidden'}, 'and its problem');
   }
+  const kept = await io.full.get('https://example.com/p-blob/no', null, {
+    decode: 'text',
+    ignoreBadStatus: true
+  });
+  t.deepEqual(kept.data, {error: 'not yours', code: 'forbidden'}, 'kept as data alike');
+  const answered = await io.get('https://example.com/p-blob/no', null, {
+    decode: res => (res.ok ? 'fine' : res.status),
+    ignoreBadStatus: true
+  });
+  t.equal(answered, 403, 'a function decoder sees the refusal itself');
+  await t.rejects(
+    io.get('https://example.com/p-blob/no', null, {decode: 'nope'}),
+    e => e instanceof io.FailedIO && e.cause instanceof TypeError,
+    'an unknown mode is refused on a refusal too'
+  );
   await reset();
 });
 

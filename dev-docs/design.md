@@ -263,7 +263,9 @@ multi-value). `url\`\`` tagged template for sanitized interpolation stays.
   `undefined` when nothing parseable arrived; opaque bodies (Blob/buffer/stream/FormData) never
   qualify. No schema imposed — RFC 9457 stays the blessed convention, not a contract. XML and other
   legacy envelope types plug in via `registerMime` (content-type-driven decode already runs on error
-  bodies; that registry is the pluggable-envelope seam).
+  bodies; that registry is the pluggable-envelope seam). _(2026-12-01:)_ a named `decode` mode
+  decodes a success only, so a forced `blob` read's refusal still decodes by its `Content-Type` and
+  qualifies; `'response'` and a function decoder see every status as it is.
 - **Pluggable types & envelopes** _(settled 2026-07-09)_. The plugin surface is the existing seams,
   composed — no new machinery: `io.mimeTypes` (the `as` alias), `registerData` (request wrap, full
   `(data, headers, options)` context), `registerMime` (response unwrap; `decode(response, options)` —
