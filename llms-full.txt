@@ -217,13 +217,20 @@ Dedup at the decoded-envelope level (decode once, share the result), keyed by th
 GET-only rule governs inferred dedup; a key explicitly reserved by `fly` or adopted by `adopt` is
 honored for any verb, consumed once, and (being a non-GET) delivered without being cached. A
 non-GET hand-over that settles with no waiter is held for the first later taker and dropped after
-`io.track.retainMs` (default 60000, `0` disables); a GET is not held, because the cache is its
+`io.track.retainMs` from its landing (default 60000, `0` disables); a call joins a hand-over still on
+its way however long it takes, and a second hand-over of a key replaces an answer still held. A GET
+is not held, because the cache is its
 durable copy. Targets normalize through `normalizeTarget` (`src/key.js`): a `Request` contributes
 only method, URL and `Accept`, so its `cache`/`mode`/`credentials` never read as `Options`. Cancellation is
 refcounted: a caller's abort detaches only that caller, rejecting with its own error; the wire
 aborts when the last waiter leaves, and a signalless caller pins it to completion.
 
-`{active, theDefault, deferred, flyByKey(key), fly(options), isFlying(options), optIn(options)}`
+`{active, theDefault, deferred, flyByKey(key), fly(options), isFlying(options), isFlyingByKey(key), untaken(), optIn(options)}`
+
+`untaken()` returns the keys of the hand-overs, given to `io.adopt` or reserved by `fly`, that no
+call has taken, cached GETs and unclaimed bundle parts included. A key leaves the list when a call
+takes it, or `retainMs` after its response lands (after `fly` when none comes). A call that streams,
+sets `decode`, or passes `track: false` takes none.
 
 QUERY (RFC 10008) is registered as a verb alongside the rest: `io.query(url, criteria)`, criteria
 in the body, not the query string. It is safe and idempotent, so `track` and `cache` opt in for it

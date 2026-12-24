@@ -15,26 +15,55 @@ const RUN_WITH_HAND_OVER = Symbol.for('double-meh.runWithHandOver');
 
 export const installTrack = io => {
   const deferred = {};
+  // the hand-overs no call has taken: the ones on their way, and the rest by key to the end of
+  // their window, soonest first
+  const coming = new Set();
+  const windows = new Map();
+  const forget = key => coming.delete(key) || windows.delete(key);
 
-  const flyByKey = key => {
-    let entry = deferred[key];
-    if (entry && entry.retainUntil !== undefined && Date.now() > entry.retainUntil) {
-      delete deferred[key];
-      entry = undefined;
+  // an entry past its window is dropped here, at a lookup: there are no timers
+  const live = key => {
+    const entry = deferred[key];
+    if (!entry || entry.takers || entry.retainUntil === undefined) return entry;
+    if (Date.now() < entry.retainUntil) return entry;
+    delete deferred[key];
+    return undefined;
+  };
+
+  const sweep = () => {
+    const now = Date.now();
+    for (const [key, until] of windows) {
+      if (now < until) break;
+      windows.delete(key);
+      live(key);
     }
+  };
+
+  const land = (key, entry) => {
+    entry.settled = true;
+    const until = Date.now() + io.track.retainMs;
+    if (forget(key)) windows.set(key, until);
+    // a held hand-over outlives its own promise only while nobody has taken it: the
+    // response can land before the application loads, and a non-GET has no cache behind
+    // it to keep the value
+    if (entry.retainUntil !== undefined && !entry.takers) entry.retainUntil = until;
+    else if (deferred[key] === entry) delete deferred[key];
+  };
+
+  const entryOf = key => {
+    let entry = live(key);
     if (!entry) {
       entry = deferred[key] = makeDeferred();
-      const cleanup = () => {
-        entry.settled = true;
-        // a held hand-over outlives its own promise only while nobody has taken it: the
-        // response can land before the application loads, and a non-GET has no cache behind
-        // it to keep the value
-        if (entry.retainUntil !== undefined && !entry.takers) return;
-        if (deferred[key] === entry) delete deferred[key];
-      };
-      entry.promise.then(cleanup, cleanup);
+      const landed = () => land(key, entry);
+      entry.promise.then(landed, landed);
     }
     return entry;
+  };
+
+  // a call joins an entry through here, which takes the hand-over
+  const flyByKey = key => {
+    forget(key);
+    return entryOf(key);
   };
 
   const keyOf = options => io.makeKey(normalizeTarget(options));
@@ -43,8 +72,16 @@ export const installTrack = io => {
   // of it would shadow its expiry; hold exactly what it will not keep — every non-GET, and a GET
   // whose cache is detached or declines it
   const cacheKeeps = target => !!io.cache && io.cache.isActive && io.cache.optIn(target);
-  const hold = (entry, target) => {
-    if (!cacheKeeps(target)) entry.retainUntil = Date.now() + io.track.retainMs;
+  const handOver = (key, target, until) => {
+    sweep();
+    const entry = entryOf(key);
+    entry.flying = true;
+    if (!cacheKeeps(target)) entry.retainUntil = until;
+    if (entry.takers) return entry;
+    forget(key);
+    if (until === Infinity) coming.add(key);
+    else windows.set(key, until);
+    return entry;
   };
 
   // GET-only by design: sharing one decoded envelope is only sound for safe reads
@@ -70,12 +107,18 @@ export const installTrack = io => {
     flyByKey,
     fly: options => {
       const target = normalizeTarget(options);
-      const entry = flyByKey(io.makeKey(target));
-      entry.flying = true; // the request is already under way elsewhere: adopt will fulfill it
-      hold(entry, target);
-      return entry;
+      const key = io.makeKey(target);
+      if (coming.has(key)) return deferred[key];
+      // the request is already under way elsewhere: adopt will fulfill it. Until adopt or a call
+      // comes, the reservation lapses as a hold does, so a lost request can be sent again
+      return handOver(key, target, Date.now() + io.track.retainMs);
     },
-    isFlying: options => deferred[keyOf(options)],
+    isFlying: options => live(keyOf(options)),
+    isFlyingByKey: live,
+    untaken: () => {
+      sweep();
+      return [...coming, ...windows.keys()];
+    },
     optIn,
     attach: () => {
       io.track.active = true;
@@ -89,9 +132,12 @@ export const installTrack = io => {
 
   io.adopt = (target, source) => {
     const options = normalizeTarget(target);
-    const entry = flyByKey(io.makeKey(options));
-    entry.flying = true; // adopt fulfills the deferred; a real request must not also fire
-    hold(entry, options);
+    const key = io.makeKey(options);
+    // the newer hand-over answers in place of one still held
+    if (deferred[key]?.settled) delete deferred[key];
+    // adopt fulfills the deferred, so a real request must not also fire; its window opens when the
+    // answer lands
+    const entry = handOver(key, options, Infinity);
     // the hand-over stands in for the cache too, so its save is done here, off the answer's path
     const answer = Promise.resolve(source).then(response => {
       if (response.ok && io.cache && io.cache.isActive && io.cache.optIn(options)) {

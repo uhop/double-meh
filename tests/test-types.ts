@@ -73,6 +73,7 @@ const checkActivity = (instance: IO): (() => void) => {
   });
   return activity.watch(({pending, writes}) => pending - writes);
 };
+const checkUntaken = (): string[] => track.untaken();
 const checkHold: Service['handle'] = async (_request, ctx, next) => {
   io.activity?.hold(ctx);
   io.activity?.resume(ctx);

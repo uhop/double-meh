@@ -570,7 +570,7 @@ export const createIO = () => {
       options.track !== false &&
       !options.stream &&
       options.decode === undefined &&
-      !!track.deferred[ctx.key];
+      !!track.isFlyingByKey(ctx.key);
     const opted = claimed || (track && track.active && track.optIn(options));
     if (wait && !opted) {
       throw new TypeError("io: track 'wait' requires a trackable GET or a reserved key");

@@ -302,7 +302,7 @@ export interface Deferred<T> {
   flying?: boolean;
   /** Set once the promise has settled. */
   settled?: boolean;
-  /** A held hand-over: kept past settlement until a caller takes it, or until this moment. */
+  /** A hand-over the cache won't keep: held until a call takes it, or until this moment, which moves to `retainMs` after its answer lands. */
   retainUntil?: number;
   /** How many callers have joined this entry. */
   takers?: number;
@@ -310,7 +310,7 @@ export interface Deferred<T> {
 
 export interface Track {
   active: boolean;
-  /** How long a non-GET hand-over is held for a caller that has not loaded yet. Default 60000. */
+  /** How long a hand-over the cache won't keep is held for a call that has not come yet, from the moment its answer lands. Default 60000; `0` holds nothing. */
   retainMs: number;
   theDefault: ServiceDefault;
   deferred: Record<string, Deferred<Envelope>>;
@@ -318,6 +318,9 @@ export interface Track {
   /** Reserves a key so no request fires for it: the response arrives by another route, through `adopt`. Any verb. */
   fly(options: Target): Deferred<Envelope>;
   isFlying(options: Target): Deferred<Envelope> | undefined;
+  isFlyingByKey(key: string): Deferred<Envelope> | undefined;
+  /** The keys of the hand-overs, reserved by `fly` or given to `adopt`, that no call has taken. A key leaves the list when a call takes it, or `retainMs` after its answer lands. */
+  untaken(): string[];
   optIn(options: Options): boolean;
   attach(): IO;
   detach(): IO;

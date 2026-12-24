@@ -412,3 +412,175 @@ test('a hand-over on an instance with no transport: a second attempt is refused 
     e => e instanceof dm.FailedIO && e.message === 'No transport configured'
   );
 });
+
+/** An instance with its own cache and window, a counting mock network, and a cache that is off if asked. */
+const handedTo = ({retainMs = 60000, cache = true} = {}) => {
+  const dm = isolated();
+  if (!cache) dm.cache.detach();
+  dm.track.retainMs = retainMs;
+  const sent = [];
+  dm.mock(
+    () => true,
+    request => {
+      sent.push(request.body ?? request.method);
+      return json({from: 'network', n: sent.length});
+    }
+  );
+  return {dm, sent};
+};
+
+const later = (ms, value) => new Promise(resolve => setTimeout(() => resolve(value), ms));
+
+test('untaken: a hand-over is listed until a call takes it, whether the cache or memory keeps it', async t => {
+  for (const cache of [true, false]) {
+    const {dm, sent} = handedTo({cache});
+    const kept = cache ? 'cached' : 'held';
+    const get = 'https://example.com/untaken-get';
+    const post = {method: 'POST', url: 'https://example.com/untaken-post'};
+    t.deepEqual(dm.track.untaken(), [], 'none at first');
+    dm.adopt(get, json({from: 'head'}));
+    dm.adopt(post, json({from: 'head'}));
+    const keys = [dm.makeKey({url: get}), dm.makeKey(post)];
+    t.deepEqual(dm.track.untaken().sort(), keys, kept + ': on the way');
+    await later(10);
+    t.deepEqual(dm.track.untaken().sort(), keys, kept + ': landed');
+    t.deepEqual(await dm.get(get), {from: 'head'});
+    t.deepEqual(dm.track.untaken(), [keys[1]], kept + ': the GET is taken');
+    t.deepEqual(await dm.post({url: post.url}, {q: 1}), {from: 'head'});
+    t.deepEqual(dm.track.untaken(), [], kept + ': the POST is taken');
+    t.equal(sent.length, 0, 'nothing went to the network');
+  }
+});
+
+test('untaken: a reserved key is listed until a call joins it, and an ordinary call never is', async t => {
+  const {dm} = handedTo();
+  const url = 'https://example.com/untaken-fly';
+  dm.track.fly(url);
+  t.deepEqual(dm.track.untaken(), [dm.makeKey({url})], 'reserved');
+  const waiting = dm.get(url);
+  await later(0);
+  t.deepEqual(dm.track.untaken(), [], 'a call waits for it');
+  dm.adopt(url, json({from: 'head'}));
+  t.deepEqual(dm.track.untaken(), [], 'so its answer is spoken for');
+  t.deepEqual(await waiting, {from: 'head'});
+  const plain = dm.get('https://example.com/untaken-plain');
+  await later(0);
+  t.deepEqual(dm.track.untaken(), [], 'a call of its own is no hand-over');
+  await plain;
+});
+
+test('untaken: a call that cannot take a hand-over leaves it listed', async t => {
+  const {dm} = handedTo();
+  const url = 'https://example.com/untaken-decode';
+  dm.adopt(url, json({from: 'head'}));
+  await later(10);
+  await dm.get(url, null, {decode: 'text'});
+  await dm.get(url, null, {track: false});
+  await (await dm.stream.get(url)).cancel();
+  t.deepEqual(dm.track.untaken(), [dm.makeKey({url})]);
+  await dm.get(url);
+  t.deepEqual(dm.track.untaken(), []);
+});
+
+test('untaken: a hand-over leaves the list retainMs after its answer lands', async t => {
+  for (const cache of [true, false]) {
+    const {dm} = handedTo({cache, retainMs: 20});
+    const url = 'https://example.com/untaken-window';
+    dm.adopt(url, later(40, json({from: 'head'})));
+    await later(30);
+    t.deepEqual(dm.track.untaken(), [dm.makeKey({url})], 'still on the way past retainMs');
+    await later(60);
+    t.deepEqual(dm.track.untaken(), [], 'gone');
+  }
+});
+
+test('a call that waits on a reserved key gets an answer that comes past retainMs', async t => {
+  for (const [cache, method] of [
+    [false, 'GET'],
+    [true, 'POST']
+  ]) {
+    const {dm, sent} = handedTo({cache, retainMs: 5});
+    const target = {method, url: 'https://example.com/slow-reserved'};
+    dm.track.fly(target);
+    const waiting = dm.run(target).then(envelope => envelope.data);
+    await later(30);
+    dm.adopt(target, json({from: 'head'}));
+    const answer = await Promise.race([waiting, later(500, 'still pending')]);
+    t.deepEqual(answer, {from: 'head'}, method);
+    t.equal(sent.length, 0, 'no request of its own');
+  }
+});
+
+test('a call joins a hand-over still on the way, however long it takes', async t => {
+  for (const retainMs of [5, 0]) {
+    const {dm, sent} = handedTo({retainMs});
+    const target = {method: 'POST', url: 'https://example.com/slow-adopted'};
+    dm.adopt(target, later(40, json({from: 'head'})));
+    await later(20);
+    t.deepEqual((await dm.run(target)).data, {from: 'head'}, 'retainMs ' + retainMs);
+    t.equal(sent.length, 0, 'the request is not sent twice');
+  }
+});
+
+test('retainMs 0 holds nothing once the answer lands', async t => {
+  const {dm} = handedTo({retainMs: 0});
+  const target = {method: 'POST', url: 'https://example.com/hold-off'};
+  dm.adopt(target, json({from: 'head'}));
+  await later(10);
+  t.deepEqual((await dm.run(target)).data, {from: 'network', n: 1});
+});
+
+test('POSTs that overlap after a hold expired stay separate requests', async t => {
+  const {dm, sent} = handedTo({retainMs: 5});
+  const url = 'https://example.com/expired-overlap';
+  dm.adopt({method: 'POST', url}, json({from: 'head'}));
+  await later(30);
+  t.equal(dm.track.isFlying({method: 'POST', url}), undefined, 'the hold is over');
+  await Promise.all([dm.post({url}, {x: 1}), dm.post({url}, {x: 2})]);
+  t.deepEqual(sent.sort(), ['{"x":1}', '{"x":2}'], 'both writes went out');
+});
+
+test('an expired hold is released by the next hand-over, though nobody asks for its key', async t => {
+  const {dm} = handedTo({retainMs: 5});
+  const post = name => ({method: 'POST', url: 'https://example.com/released-' + name});
+  for (let i = 0; i < 50; ++i) dm.adopt(post(i), json({i}));
+  await later(30);
+  dm.adopt(post('last'), json({}));
+  t.deepEqual(Object.keys(dm.track.deferred), [dm.makeKey(post('last'))]);
+});
+
+test('a second hand-over of a key replaces the answer still held', async t => {
+  const {dm, sent} = handedTo();
+  const target = {method: 'POST', url: 'https://example.com/handed-twice'};
+  dm.adopt(target, json({from: 'first'}));
+  await later(10);
+  dm.adopt(target, json({from: 'second'}));
+  t.deepEqual((await dm.run(target)).data, {from: 'second'});
+  t.equal(sent.length, 0, 'nothing went to the network');
+});
+
+test('fly on a key already handed over keeps the hand-over', async t => {
+  const target = {method: 'POST', url: 'https://example.com/fly-after'};
+  const holding = handedTo();
+  holding.dm.adopt(target, json({from: 'held'}));
+  await later(5);
+  holding.dm.track.fly(target);
+  t.deepEqual((await holding.dm.run(target)).data, {from: 'held'}, 'one whose answer is held');
+  const slow = handedTo({retainMs: 5});
+  slow.dm.adopt(target, later(40, json({from: 'slow'})));
+  slow.dm.track.fly(target);
+  await later(20);
+  t.deepEqual((await slow.dm.run(target)).data, {from: 'slow'}, 'one on its way past retainMs');
+  t.equal(holding.sent.length + slow.sent.length, 0, 'nothing went to the network');
+});
+
+test('untaken: a reservation that nothing comes for leaves the list after retainMs', async t => {
+  const {dm, sent} = handedTo({retainMs: 50});
+  const target = {method: 'POST', url: 'https://example.com/lost'};
+  dm.track.fly(target);
+  t.deepEqual(dm.track.untaken(), [dm.makeKey(target)]);
+  await later(80);
+  t.deepEqual(dm.track.untaken(), []);
+  t.deepEqual((await dm.run(target)).data, {from: 'network', n: 1}, 'so a call sends its own');
+  t.equal(sent.length, 1);
+});
