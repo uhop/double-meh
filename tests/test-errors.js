@@ -100,6 +100,30 @@ test('download progress reports received bytes', async t => {
   await reset();
 });
 
+test('an abort while a metered body arrives surfaces as the abort', async t => {
+  serve(({signal}) => {
+    const start = controller => {
+      signal.addEventListener('abort', () => controller.error(signal.reason), {once: true});
+      controller.enqueue(new TextEncoder().encode('{"a":'));
+    };
+    return new Response(new ReadableStream({start}));
+  });
+  for (const reason of [undefined, new Error('moved on')]) {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(reason), 10);
+    const error = await io
+      .get('https://example.com/metered-abort', null, {
+        cache: false,
+        track: false,
+        signal: controller.signal,
+        onDownloadProgress: () => {}
+      })
+      .catch(error => error);
+    t.equal(error, controller.signal.reason, reason ? 'a reason of its own' : 'an AbortError');
+  }
+  await reset();
+});
+
 test('lifecycle events fire around a request', async t => {
   const events = [];
   const onRequest = () => events.push('request');

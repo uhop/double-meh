@@ -10,6 +10,7 @@ const CARRIED = [
   'headers',
   'signal',
   'timeout',
+  'readTimeout',
   'transport',
   'fetch',
   'retry',

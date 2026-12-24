@@ -67,7 +67,7 @@ Helpers: `io.update(target, fn)` (read -> apply -> conditional PUT, with 412 -> 
 
 ## Options
 
-`{url, method, query, listSeparator, data, headers, signal, timeout, transport, fetch, accept, as,
+`{url, method, query, listSeparator, data, headers, signal, timeout, readTimeout, transport, fetch, accept, as,
 decode, ifMatch, ifNoneMatch, fields, sort, expand, page, stream, bust, ignoreBadStatus, cache,
 track, mock, retry, compress, bundle, idempotencyKey, force, onDownloadProgress, onUploadProgress,
 meta}`
@@ -81,6 +81,7 @@ Notable:
 - `decode` — `'json' | 'text' | 'blob' | 'arrayBuffer' | 'formData' | 'response'`, or a function. `'response'` returns the unread `Response` (the short form of `(await io.full(url)).response`) and always yields one, including every case that decodes to `undefined` — `204`/`205`, an absent body, `HEAD`/`OPTIONS`, and an inspected error status; like any `decode` override it opts the request out of `track`. Any other named mode decodes a success only: an error status's body decodes by its `Content-Type`, so a forced `'blob'` read's `BadStatus` still carries the server's parsed reason in `error.data`. A function decoder sees every status itself.
 - `listSeparator` — how arrays serialize in the query. Unset/`null` = repeated keys (`?tags=a&tags=b`), the ambiguity-free default; a string joins (`','` -> `?tags=a,b`). `fields`/`sort`/`expand` default to `','` on their own.
 - `retry` — `true`, a count, or `{retries, initDelay, force, nextDelay, continueRetries, attemptTimeout}`; `continueRetries` turns retry into polling. `attemptTimeout` (ms) aborts an attempt still waiting for its response and retries it like a network error; the response body is not limited, and `timeout` still caps the whole call.
+- `readTimeout` — milliseconds each attempt may go on with nothing received (the response, then each body part); past it the request is aborted, every call sharing it rejects with `TimedOut`, and the next call starts afresh. `io.readTimeout` is the default for calls that name none: a number covers reads (GET, HEAD, OPTIONS, QUERY), a function `(request) => ms` decides per request, streams are left out, `0` (the default) is off. Set it in a browser app: `track` shares reads, so one dead connection otherwise holds every later call of its URL.
 - `cache` — `true`/`false` or `{ttl}`; `track` — `true`/`false`/`'wait'` (register interest without firing).
 - `compress` — an encoder name, `true` for gzip, or an inline encoder function.
 - `idempotencyKey` — `true` mints one key per logical operation, reused across retries.

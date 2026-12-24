@@ -139,10 +139,12 @@ export const installTrack = io => {
     // answer lands
     const entry = handOver(key, options, Infinity);
     // the hand-over stands in for the cache too, so its save is done here, off the answer's path
+    const saving = new AbortController();
     const answer = Promise.resolve(source).then(response => {
       if (response.ok && io.cache && io.cache.isActive && io.cache.optIn(options)) {
         // Deno's clone() drops synthesized headers: rebuild the copy from the original's metadata
-        const copy = new Response(response.clone().body, {
+        const body = response.clone().body?.pipeThrough(new TransformStream(), saving);
+        const copy = new Response(body, {
           status: response.status,
           statusText: response.statusText,
           headers: response.headers
@@ -152,7 +154,11 @@ export const installTrack = io => {
       return response;
     });
     // the pipeline from the cache's level up, with the hand-over as the answer there
-    const work = io[RUN_WITH_HAND_OVER](options, answer).then(entry.resolve, entry.reject);
+    const work = io[RUN_WITH_HAND_OVER](options, answer).then(entry.resolve, error => {
+      // the copy to save waits on the same silent answer
+      if (error instanceof io.TimedOut) saving.abort(error);
+      entry.reject(error);
+    });
     // idle() tracks writes that have begun; the save above has not, so register the whole chain
     if (io.cache && typeof io.cache.watch === 'function') io.cache.watch(work);
     return entry.promise;

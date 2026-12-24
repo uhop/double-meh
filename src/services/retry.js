@@ -71,7 +71,13 @@ export const installRetry = io => {
       let error = null;
       try {
         response = await (cfg.attemptTimeout
-          ? withinLimit(request, options, next, cfg.attemptTimeout)
+          ? withinLimit(
+              request,
+              options,
+              next,
+              cfg.attemptTimeout,
+              'io.retry: the attempt timed out'
+            )
           : next());
       } catch (e) {
         if (isAbort(e) || (request.signal && request.signal.aborted)) throw e;

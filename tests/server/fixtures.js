@@ -72,6 +72,19 @@ export default async function fixtures() {
       return json({stalled: true});
     },
 
+    // the scope's first `times` hits send half their answer and go silent until the client leaves
+    cut: (request, url, state) => {
+      const times = Number(url.searchParams.get('times')) || 1;
+      if (state.counters.cut > times) return json({cut: false});
+      const stream = new ReadableStream({
+        start: controller => controller.enqueue(new TextEncoder().encode('{"cut":')),
+        cancel: () => {
+          state.counters.left = (state.counters.left || 0) + 1;
+        }
+      });
+      return new Response(stream, {headers: {'content-type': 'application/json'}});
+    },
+
     // a job: the POST answers 202 with the monitor, which reads "running" for `polls` reads and
     // then sends the reader to the result with 303, the way the async request-reply pattern does
     job: (request, url, state) => {

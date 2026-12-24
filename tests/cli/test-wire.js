@@ -7,6 +7,7 @@ import path from 'node:path';
 import {create} from '../../src/index.js';
 import {fsStorage} from '../../src/storage/fs.js';
 import fixtures from '../server/fixtures.js';
+import {until} from '../helper.js';
 
 const OPTIONS = {plugins: [fixtures]};
 
@@ -36,6 +37,23 @@ test('wire: a stalled fetch is aborted at its attempt limit and retried', async 
     t.deepEqual(data, {stalled: false}, 'the retry answered, well inside the call timeout');
     const counters = await io.get(base + '/--io/counters?scope=w-stall', null, {cache: false});
     t.equal(counters.stall, 2, 'the stalled attempt reached the server, then its retry');
+  });
+});
+
+test('wire: an answer that goes silent halfway ends the calls that share it, and the next one starts afresh', async t => {
+  await withTestServer(OPTIONS, async base => {
+    const io = create();
+    io.readTimeout = 200;
+    const url = base + '/--io/cut?scope=w-cut';
+    const settled = await Promise.allSettled([io.get(url), io.get(url)]);
+    t.ok(
+      settled.every(({reason}) => reason instanceof io.TimedOut),
+      'both calls ended'
+    );
+    t.deepEqual(await io.get(url), {cut: false}, 'the next call sent its own request');
+    const counters = () => io.get(base + '/--io/counters?scope=w-cut', null, {cache: false});
+    t.ok(await until(async () => (await counters()).left === 1), 'the silent one was closed');
+    t.equal((await counters()).cut, 2, 'two requests in all');
   });
 });
 

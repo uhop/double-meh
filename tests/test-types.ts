@@ -73,6 +73,11 @@ const checkActivity = (instance: IO): (() => void) => {
   });
   return activity.watch(({pending, writes}) => pending - writes);
 };
+const checkReadTimeout = (instance: IO): Promise<unknown> => {
+  instance.readTimeout = 60000;
+  instance.readTimeout = ({method, url}) => (method === 'POST' && !url ? undefined : 1000);
+  return instance.get('/a', null, {readTimeout: 0});
+};
 const checkUntaken = (): string[] => track.untaken();
 const checkHold: Service['handle'] = async (_request, ctx, next) => {
   io.activity?.hold(ctx);

@@ -13,7 +13,7 @@ src/                      # Source code (plain ESM, no build step; published as-
 ├── io.js                 # Core pipeline + createIO() factory (verbs, run, dispatch, events)
 ├── envelope.js           # Response envelope + error taxonomy (IOError/FailedIO/TimedOut/BadStatus)
 ├── key.js                # URL building, canonicalization, request identity (makeKey)
-├── limits.js             # Time limits on one attempt, on a signal of its own
+├── limits.js             # Time limits on one attempt, on a signal of its own: a wait and a silence
 ├── helpers.js            # io.update() (conditional RMW), io.paginate() (row iterator), io.getByIds(), io.job() (async request-reply)
 ├── encoders.js           # io.encoders registry + compress option (gzip/deflate via CompressionStream)
 ├── encoders/
@@ -68,6 +68,7 @@ envelope → response inspectors`.
 src/index.js
 ├── src/io.js
 │   ├── src/key.js
+│   ├── src/limits.js
 │   └── src/envelope.js
 ├── src/transports/fetch.js
 ├── src/services/track.js

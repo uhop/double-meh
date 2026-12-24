@@ -10,6 +10,9 @@ export declare function defineEnvelope<T extends object>(
   baseUrl?: string
 ): T & Envelope;
 
+/** A copy of a response with another body, which keeps its `url`, `redirected`, and `type`. */
+export declare function withBody(response: Response, body: ReadableStream | null): Response;
+
 export declare function makeEnvelope(response: Response, data: unknown, baseUrl?: string): Envelope;
 
 export declare function isAbort(error: unknown): boolean;

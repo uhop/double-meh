@@ -45,6 +45,12 @@ export interface Options {
   headers?: HeaderDict | Headers;
   signal?: AbortSignal;
   timeout?: number;
+  /**
+   * Milliseconds each attempt may go on with nothing received: the response, then each part of its
+   * body. Past it the attempt is aborted, and the call rejects with `TimedOut`. `0` is no limit.
+   * Overrides `io.readTimeout`, for a write or a stream too.
+   */
+  readTimeout?: number;
   transport?: string;
   fetch?: Omit<RequestInit, 'method' | 'headers' | 'body' | 'signal'>;
   accept?: string;
@@ -648,6 +654,11 @@ export interface IO extends Verbs {
   makeKey(options: Options): string;
   buildUrl(options: Options): string;
   makeVerb(method: string): Verb;
+  /**
+   * The `readTimeout` of the calls that name none. A number covers reads: `GET`, `HEAD`, `OPTIONS`,
+   * and `QUERY`. A function picks the limit for each request. Streams are left out. Default: `0`, off.
+   */
+  readTimeout: number | ((request: PreparedRequest) => number | undefined);
   /** The calls running now. A call has left the count when its `success` or `failure` fires. */
   inFlight: number;
 

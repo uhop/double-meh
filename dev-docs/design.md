@@ -162,7 +162,9 @@ original error on `.cause` (undici's syscall detail, the `SyntaxError` of a malf
 **Aborts are never wrapped and never retried** — a user abort surfaces as the platform's
 `AbortError` as-is; `options.timeout` (via `AbortSignal.timeout`, composed with the user's signal
 through `AbortSignal.any`) surfaces as `TimedOut`, as does an attempt past the retry service's
-`attemptTimeout`.
+`attemptTimeout`, and one that receives nothing for its `readTimeout`. Both attempt limits live in
+`src/limits.js`; the read timeout is a layer right under retry, outside the bundle and mock
+services, so each attempt has its own and the waits between attempts have none.
 
 ```js
 const envelope = {

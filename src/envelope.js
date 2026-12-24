@@ -2,6 +2,16 @@
 // the Response constructor rejects these with any body, an empty ArrayBuffer included
 export const nullBodyStatus = {204: true, 205: true, 304: true};
 
+// a Response made by hand says nothing of where it came from
+export const withBody = (response, body) => {
+  const {status, statusText, headers, url, redirected, type} = response;
+  return Object.defineProperties(new Response(body, {status, statusText, headers}), {
+    url: {value: url},
+    redirected: {value: redirected},
+    type: {value: type}
+  });
+};
+
 const weakRe = /^W\//;
 
 const parseHeaders = response => {

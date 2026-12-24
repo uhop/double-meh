@@ -90,7 +90,7 @@ const envelope = await response; // status/headers arrive before the body drains
   options bag makes an [endpoint descriptor](https://github.com/uhop/double-meh/wiki/Core-API)
   shared across verbs.
 - **Options** lower intent: `ifMatch`, `ifNoneMatch`, `idempotencyKey`, `accept`, `as`, `decode`,
-  `timeout`, `retry`, `cache`, `track`, `bust`, `fields`/`sort`/`expand` query builders — the
+  `timeout`, `readTimeout`, `retry`, `cache`, `track`, `bust`, `fields`/`sort`/`expand` query builders — the
   [full reference](https://github.com/uhop/double-meh/wiki/Requests-and-options).
 - **Services**: [track](https://github.com/uhop/double-meh/wiki/services-track) (dedup + `adopt`),
   [cache](https://github.com/uhop/double-meh/wiki/services-cache) (TTL, 304 revalidation, pattern

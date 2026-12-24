@@ -1,5 +1,6 @@
 // @ts-self-types="./io.d.ts"
-import {acceptOf, bodyKeyOf, buildUrl, requestKey} from './key.js';
+import {acceptOf, bodyKeyOf, buildUrl, isBundle, isWrite, requestKey} from './key.js';
+import {timerLimit, withinSilence} from './limits.js';
 import {
   makeEnvelope,
   IOError,
@@ -7,13 +8,16 @@ import {
   BadStatus,
   TimedOut,
   CacheFull,
-  isAbort
+  isAbort,
+  withBody
 } from './envelope.js';
 
 const readVerbs = {GET: 1, HEAD: 1, OPTIONS: 1, DELETE: 1};
 const bodylessVerbs = {GET: 1, HEAD: 1, OPTIONS: 1};
 // the cache's priority: a hand-over stands in for it and every service under it
 const HAND_OVER_PRIORITY = 50;
+// right under retry, so each attempt has its own limit and the waits between them have none
+const READ_TIMEOUT_PRIORITY = 29;
 const RUN_WITH_HAND_OVER = Symbol.for('double-meh.runWithHandOver');
 const noResponseBody = {HEAD: 1, OPTIONS: 1};
 const metaVerbs = {HEAD: 1, OPTIONS: 1};
@@ -174,6 +178,7 @@ export const createIO = () => {
   io.services = [];
   io.mimeTypes = {...defaultMimeTypes};
   io.inFlight = 0;
+  io.readTimeout = 0;
 
   const listeners = {};
   io.on = (event, fn) => {
@@ -335,20 +340,50 @@ export const createIO = () => {
     });
   };
 
+  const readLimit = (request, options) => {
+    if (options.readTimeout !== undefined) return timerLimit(options.readTimeout);
+    // a stream can be quiet for good reason, but a streamed bundle carries ordinary reads
+    if (options.stream && !isBundle(request)) return 0;
+    if (typeof io.readTimeout === 'function') return timerLimit(io.readTimeout(request));
+    return isWrite(request) ? 0 : timerLimit(io.readTimeout);
+  };
+
+  // the silence that ended a call's body, for mapError
+  const stalls = new WeakMap();
+
+  const withReadLimit = (request, ctx, limit, next) => {
+    stalls.delete(ctx);
+    return withinSilence(request, ctx.options, next, limit, stall => stalls.set(ctx, stall));
+  };
+
   // a hand-over answers once in place of the cache and everything under it, as heya-io's track
   // did: a service above sees it as the answer, and a second attempt goes down the whole chain
-  const withHandOver = source => {
+  const handOverLayer = (source, limit) => {
     let pending = source;
-    const layers = io.services.slice();
-    insertByPriority(layers, {
+    return {
       name: 'hand-over',
       priority: HAND_OVER_PRIORITY,
-      handle: () => {
+      handle: (request, ctx) => {
         const answer = pending;
         pending = undefined;
-        return answer;
+        if (!answer || !limit) return answer;
+        return withReadLimit(request, ctx, limit, () => answer);
       }
-    });
+    };
+  };
+
+  const layersFor = (request, ctx, handOver) => {
+    const limit = readLimit(request, ctx.options);
+    if (!limit && handOver === undefined) return io.services;
+    const layers = io.services.slice();
+    if (limit) {
+      insertByPriority(layers, {
+        name: 'read-timeout',
+        priority: READ_TIMEOUT_PRIORITY,
+        handle: (request, ctx, next) => withReadLimit(request, ctx, limit, next)
+      });
+    }
+    if (handOver !== undefined) insertByPriority(layers, handOverLayer(handOver, limit));
     return layers;
   };
 
@@ -362,8 +397,7 @@ export const createIO = () => {
       transport
         ? meterUpload(request, ctx, () => Promise.resolve(transport(request, ctx)))
         : missing();
-    const services = handOver === undefined ? io.services : withHandOver(handOver);
-    for (const service of services) {
+    for (const service of layersFor(request, ctx, handOver)) {
       const downstream = next;
       next = () =>
         Promise.resolve(service.handle(request, ctx, downstream)).then(result =>
@@ -387,11 +421,7 @@ export const createIO = () => {
         }
       })
     );
-    return new Response(counted, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: response.headers
-    });
+    return withBody(response, counted);
   };
 
   const parseJson = source => source.text().then(text => (text ? JSON.parse(text) : undefined));
@@ -450,8 +480,10 @@ export const createIO = () => {
 
   const mapError = (error, ctx, response) => {
     if (timedOutNotAborted(ctx)) return new TimedOut(response, ctx.options, {cause: error});
-    if (isAbort(error) || (ctx.userSignal && ctx.userSignal.aborted)) return error;
-    if (error instanceof IOError) return error;
+    if (isAbort(error) || error instanceof IOError) return error;
+    // Chromium fails the read of a body we wrapped with an error of its own, whatever ended it
+    if (ctx.userSignal && ctx.userSignal.aborted) return abortError(ctx.userSignal);
+    if (stalls.has(ctx)) return stalls.get(ctx);
     return new FailedIO((error && error.message) || 'Failed I/O', response, ctx.options, {
       cause: error
     });
