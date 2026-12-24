@@ -147,7 +147,25 @@ test('the request path and io.makeKey agree on a QUERY key', async t => {
   t.notEqual(await keyOf('q = a', {headers: {'Content-Type': 'text/csv'}}), text, 'a typed string');
 });
 
-test('an untyped QUERY keeps the key 1.3.0 stored', t => {
+test('a string QUERY and an object that serializes to it go out as two types, so they share nothing', async t => {
+  const types = [];
+  serve(request => {
+    types.push(request.headers.get('content-type'));
+    return json({n: types.length});
+  });
+  const text = '{"q":"a"}';
+  const both = await Promise.all([io.query(U, {q: 'a'}), io.query(U, text)]);
+  t.deepEqual(both.map(({n}) => n).sort(), [1, 2], 'each got its own answer');
+  t.deepEqual([(await io.query(U, text)).n, types.length], [both[1].n, 2], 'the string is cached');
+  const keyOf = (data, more) => io.makeKey({method: 'QUERY', url: U, data, ...more});
+  const headers = {'Content-Type': 'text/plain;charset=UTF-8'};
+  t.equal(keyOf(text), keyOf(text, {headers}), 'the type fetch gives a string, named or not');
+  t.notEqual(keyOf('q=a'), keyOf(new URLSearchParams({q: 'a'})), 'nor a string and a form');
+  t.equal(keyOf(5), keyOf('5'), 'a number goes out as its text');
+  await reset();
+});
+
+test('an untyped structured QUERY keeps the key 1.3.0 stored', t => {
   t.equal(
     io.makeKey({method: 'QUERY', url: 'https://api.example.com/x', data: {q: 'a'}}),
     'QUERY https://api.example.com/x body=1hq304j'

@@ -55,8 +55,10 @@ const headerOf = (headers, name) => {
   return undefined;
 };
 
-// the type a hashed body is sent with when the caller names none: JSON for what the pipeline
-// serializes, none for a string or URLSearchParams, which fetch types itself
+// fetch's own type for a string, which a number or a boolean is sent as too
+const TEXT_TYPE = 'text/plain;charset=UTF-8';
+
+// the type a structured body gets anyway, left out of its key; URLSearchParams is typed by fetch
 const defaultTypeOf = data =>
   typeof data === 'object' && !isSearchParams(data) ? 'application/json' : undefined;
 
@@ -71,9 +73,12 @@ export const bodyKeyOf = options => {
   if (!safeMethods[method] || noBody[method] || options.data === undefined) return undefined;
   const text = stableText(options.data);
   if (text === undefined) return undefined;
-  // RFC 10008 §2.7: the media type is part of the query. The type a body gets anyway adds nothing,
-  // so an untyped key stays the one 1.3.0 stored.
-  const type = headerOf(options.headers, 'content-type') ?? options.as;
+  // RFC 10008 §2.7: the media type is part of the query. A structured body's own type adds nothing,
+  // so its key stays the one 1.3.0 stored; a string's does, or it could pass for one of those.
+  const type =
+    headerOf(options.headers, 'content-type') ||
+    options.as ||
+    (typeof options.data === 'object' ? undefined : TEXT_TYPE);
   return hash(type && type !== defaultTypeOf(options.data) ? type + '\t' + text : text);
 };
 
