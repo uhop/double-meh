@@ -85,6 +85,18 @@ export default async function fixtures() {
       return new Response(stream, {headers: {'content-type': 'application/json'}});
     },
 
+    // a refusal that sends until the client leaves
+    flood: (request, url, state) => {
+      const chunk = new Uint8Array(65536).fill(120);
+      const stream = new ReadableStream({
+        pull: controller => controller.enqueue(chunk),
+        cancel: () => {
+          state.counters.left = (state.counters.left || 0) + 1;
+        }
+      });
+      return new Response(stream, {status: 500, headers: {'content-type': 'text/plain'}});
+    },
+
     // a job: the POST answers 202 with the monitor, which reads "running" for `polls` reads and
     // then sends the reader to the result with 303, the way the async request-reply pattern does
     job: (request, url, state) => {

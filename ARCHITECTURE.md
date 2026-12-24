@@ -19,7 +19,7 @@ src/                      # Source code (plain ESM, no build step; published as-
 ├── encoders/
 │   └── zlib.js           # Opt-in br/zstd via node:zlib (kept out of browser bundles)
 ├── records.js            # Parsed record iteration (JSONL / json-seq): io.records + the shared
-│                         #   lines() line splitter and parsedBadStatus() stream-error path
+│                         #   lines() line splitter
 ├── sse.js                # Reconnecting SSE client (io.sse) on top of records.js
 ├── code-forward.js       # __doubleMeh prelude protocol (early network hoisting)
 ├── sw.js                 # Opt-in page half of the SW contract: io:hello handshake, the 'sw' message

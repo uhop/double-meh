@@ -388,6 +388,13 @@ aborts across engines (they disagree on abort-listener vs promise-reaction settl
 mapping is deterministic rather than order-dependent). `ignoreBadStatus: true` returns the envelope
 instead of throwing.
 
+A refused streamed call (`stream: true`, `io.stream.*`, `io.records`, `io.sse`) throws the same
+`BadStatus`: its body is read up to 1 MiB, for up to 10 seconds, the rest is cancelled, and `data` is
+decoded by `Content-Type`, or the text that came when the body was cut or broke. `timeout` and an
+abort still end the call as their own errors. With `ignoreBadStatus` the caller gets the stream. For
+any call, a refusal labeled JSON that does not parse gives its text as `data`; a success that does not
+parse throws `FailedIO`.
+
 ```js
 import io, {isAbort} from 'double-meh';
 

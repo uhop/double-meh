@@ -1,6 +1,6 @@
 // @ts-self-types="./io.d.ts"
 import {acceptOf, bodyKeyOf, buildUrl, isBundle, isWrite, requestKey} from './key.js';
-import {timerLimit, withinSilence} from './limits.js';
+import {readRefusal, timerLimit, withinSilence} from './limits.js';
 import {
   makeEnvelope,
   IOError,
@@ -425,6 +425,15 @@ export const createIO = () => {
   };
 
   const parseJson = source => source.text().then(text => (text ? JSON.parse(text) : undefined));
+  // a refusal that isn't the JSON it says, such as a gateway's page, is still worth its text
+  const parseReason = source =>
+    source.text().then(text => {
+      try {
+        return text ? JSON.parse(text) : undefined;
+      } catch {
+        return text;
+      }
+    });
   const forcedReads = new Map([
     ['json', parseJson],
     ['text', source => source.text()],
@@ -433,8 +442,29 @@ export const createIO = () => {
     ['formData', source => source.formData()]
   ]);
 
+  const decodeByType = (source, response, options) => {
+    const contentType = response.headers.get('content-type') || '';
+    for (const processor of io.mimeProcessors) {
+      if (processor.match(contentType, response)) return processor.decode(source, options);
+    }
+    if (!jsonRe.test(contentType)) return source.text();
+    return response.ok ? parseJson(source) : parseReason(source);
+  };
+
+  const decodeRefusedStream = async (response, options) => {
+    const {body} = meter(response, options);
+    if (!body) return undefined;
+    const {bytes, whole} = await readRefusal(body, options.signal);
+    if (whole) return decodeByType(withBody(response, bytes), response, options);
+    // stream: true leaves out a character the cut split
+    return new TextDecoder().decode(bytes, {stream: true}) || undefined;
+  };
+
   const decode = (response, options) => {
-    if (options.stream) return meter(response, options).body;
+    if (options.stream) {
+      if (!response.ok && !options.ignoreBadStatus) return decodeRefusedStream(response, options);
+      return meter(response, options).body;
+    }
     // ahead of the empty-body guard: a caller asking for the Response wants it at 204 too
     if (options.decode === 'response') return meter(response, options);
     const method = (options.method || 'GET').toUpperCase();
@@ -449,12 +479,7 @@ export const createIO = () => {
       // a refusal's body is the server's reason, so it reads by its Content-Type below
       if (response.ok) return read(source);
     }
-    const contentType = response.headers.get('content-type') || '';
-    for (const processor of io.mimeProcessors) {
-      if (processor.match(contentType, response)) return processor.decode(source, options);
-    }
-    if (jsonRe.test(contentType)) return parseJson(source);
-    return source.text();
+    return decodeByType(source, response, options);
   };
 
   const finalize = async (response, ctx, baseUrl) => {
@@ -467,7 +492,7 @@ export const createIO = () => {
       if (result) envelope = result;
     }
     if (!envelope.ok && !options.ignoreBadStatus) {
-      // stream mode hands the error body to no reader — release the connection
+      // an inspector refused a stream that came as a success: nobody is left to read it
       if (options.stream && data && typeof data.cancel === 'function') {
         try {
           await data.cancel();

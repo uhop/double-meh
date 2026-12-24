@@ -108,7 +108,10 @@ Response-level middleware in a priority onion; each opts in per request (its own
 
 `IOError` <- `FailedIO` <- `TimedOut`, and `IOError` <- `BadStatus`. A thrown `BadStatus` carries the
 same envelope shape as a success, so error handling reads like success handling; `problem+json` is
-already parsed into `error.data`. `isAbort(error)` classifies aborts.
+already parsed into `error.data`. A refused streamed call (`io.stream.*`, `stream: true`, `io.records`,
+`io.sse`) carries it too: the refusal's body is read up to 1 MiB and 10 seconds, then cancelled, and a
+cut one is given as text. `ignoreBadStatus` hands over the stream instead. A refusal labeled JSON that
+does not parse is a `BadStatus` with its text. `isAbort(error)` classifies aborts.
 
 ```js
 try {

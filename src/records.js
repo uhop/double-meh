@@ -1,5 +1,5 @@
 // @ts-self-types="./records.d.ts"
-import {BadStatus, FailedIO} from './envelope.js';
+import {FailedIO} from './envelope.js';
 
 const abortError = signal =>
   signal.reason != null
@@ -60,23 +60,6 @@ export async function* lines(stream, signal) {
   if (buffer) yield buffer.endsWith('\r') ? buffer.slice(0, -1) : buffer;
 }
 
-// reads the streamed error body so the thrown BadStatus carries parsed data, not an unread stream
-export const parsedBadStatus = async (envelope, baseUrl, options) => {
-  let data;
-  const body = envelope.data;
-  if (body && typeof body.getReader === 'function') {
-    const text = await new Response(body).text().catch(() => '');
-    if (text) {
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = text;
-      }
-    }
-  }
-  return new BadStatus(envelope.response, data, baseUrl, options);
-};
-
 const makeParser = (options, response) => text => {
   try {
     return JSON.parse(text);
@@ -119,14 +102,10 @@ const iterate = (fullVerb, url, data, opts) => {
   if (framing !== undefined && framing !== 'jsonl' && framing !== 'json-seq') {
     throw new TypeError('io.records: unknown framing: ' + framing);
   }
-  const lenient = base.ignoreBadStatus === true;
   return (async function* () {
-    const options = {...base, stream: true, ignoreBadStatus: true};
+    const options = {...base, stream: true};
     if (!options.accept) options.accept = 'application/x-ndjson, application/json-seq';
     const envelope = await fullVerb(url, data, options);
-    if (!envelope.ok && !lenient) {
-      throw await parsedBadStatus(envelope, envelope.response.url || undefined, base);
-    }
     const body = envelope.data;
     if (!body || typeof body.getReader !== 'function') return;
     const contentType = envelope.contentType || '';

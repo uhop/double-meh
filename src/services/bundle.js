@@ -1,5 +1,5 @@
 // @ts-self-types="./bundle.d.ts"
-import {lines, parsedBadStatus} from '../records.js';
+import {lines} from '../records.js';
 import {nullBodyStatus} from '../envelope.js';
 import {BUNDLE_REQUEST_MIME as REQUEST_MIME} from '../key.js';
 
@@ -263,12 +263,10 @@ export const installBundle = io => {
           bundle: false,
           cache: false,
           stream: true,
-          ignoreBadStatus: true,
           accept: BUNDLE_JSONL_MIME + ', ' + BUNDLE_MIME,
           headers: {'Content-Type': REQUEST_MIME}
         }
       );
-      if (!envelope.ok) throw await parsedBadStatus(envelope, cfg.url, undefined);
     } catch (error) {
       return void giveUp(cfg, waiters, error);
     }

@@ -225,6 +225,24 @@ test('problem: a mislabeled JSON envelope is sniffed and parsed', async t => {
   await reset();
 });
 
+test('a refusal labeled JSON that does not parse keeps its status and its text', async t => {
+  const page = '<h1>Bad gateway</h1>';
+  const headers = {'content-type': 'application/json'};
+  serve(() => new Response(page, {status: 502, headers}));
+  const error = await io.get('https://example.com/gateway', null, {cache: false}).catch(e => e);
+  t.ok(error instanceof io.BadStatus, 'BadStatus');
+  t.deepEqual([error.status, error.data, error.problem], [502, page, undefined]);
+  const kept = await io.full
+    .get('https://example.com/gateway', null, {ignoreBadStatus: true})
+    .catch(e => e);
+  t.deepEqual([kept.status, kept.data], [502, page], 'an envelope kept on purpose');
+  serve(() => new Response(page, {headers}));
+  const broken = await io.get('https://example.com/ok', null, {cache: false}).catch(e => e);
+  t.ok(broken instanceof io.FailedIO, 'a success that does not parse is still a failure');
+  t.ok(broken.cause instanceof SyntaxError);
+  await reset();
+});
+
 test('problem: a JSON array envelope parses too', async t => {
   serve(
     () =>

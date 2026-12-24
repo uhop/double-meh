@@ -1,7 +1,7 @@
 // @ts-self-types="./sse.d.ts"
-import {isAbort, FailedIO} from './envelope.js';
+import {isAbort, BadStatus, FailedIO} from './envelope.js';
 import {MAX_TIMER} from './limits.js';
-import {lines, parsedBadStatus} from './records.js';
+import {lines} from './records.js';
 
 const sleep = (ms, signal) => {
   if (!signal) return new Promise(resolve => setTimeout(resolve, ms));
@@ -47,7 +47,7 @@ export const installSse = io => {
     return (async function* () {
       let delay = typeof reconnect === 'number' ? reconnect : io.sse.reconnectDelay;
       for (;;) {
-        const options = {...base, stream: true, ignoreBadStatus: true};
+        const options = {...base, stream: true};
         if (!options.accept) options.accept = 'text/event-stream';
         if (lastEventId !== undefined) {
           options.headers = withHeader(options.headers, 'Last-Event-ID', lastEventId);
@@ -56,12 +56,9 @@ export const installSse = io => {
         try {
           envelope = await io.full(url, data, options);
         } catch (error) {
-          if (isFatal(error)) throw error;
+          if (error instanceof BadStatus || isFatal(error)) throw error;
           await sleep(delay, base.signal); // a network failure reconnects, EventSource-style
           continue;
-        }
-        if (!envelope.ok && !lenient) {
-          throw await parsedBadStatus(envelope, envelope.response.url || undefined, base);
         }
         if (envelope.status === 204) return; // the server ends the subscription
         const body = envelope.data;

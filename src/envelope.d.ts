@@ -11,7 +11,7 @@ export declare function defineEnvelope<T extends object>(
 ): T & Envelope;
 
 /** A copy of a response with another body, which keeps its `url`, `redirected`, and `type`. */
-export declare function withBody(response: Response, body: ReadableStream | null): Response;
+export declare function withBody(response: Response, body: BodyInit | null): Response;
 
 export declare function makeEnvelope(response: Response, data: unknown, baseUrl?: string): Envelope;
 

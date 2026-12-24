@@ -303,7 +303,8 @@ multi-value). `url\`\`` tagged template for sanitized interpolation stays.
   request fires on first iteration. Framing is negotiated from the response content type — JSONL /
   NDJSON by default, **RFC 7464 `application/json-seq`** when the type says so — and forceable via
   `{framing}`. The default `Accept` advertises both. Errors are first-class: a non-2xx **reads the
-  streamed error body** and throws a `BadStatus` with parsed data (never an unread stream), a
+  streamed error body** and throws a `BadStatus` with parsed data (never an unread stream; the core
+  does it for every streamed call, up to 1 MiB and 10 seconds, `readRefusal` in `src/limits.js`), a
   malformed record throws `FailedIO` with the `SyntaxError` on `.cause`, breaking out of the loop
   cancels the response stream, and aborts surface even when a transport ignores the signal (the
   reader races the signal).

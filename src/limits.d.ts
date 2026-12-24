@@ -1,6 +1,15 @@
 import type {TimedOut} from './envelope.js';
 import type {Options, PreparedRequest} from './types.js';
 
+/**
+ * Reads the body of a refusal for the reason it gives: 1 MiB of it at most, for 10 seconds at most,
+ * then cancels the rest. `whole` is false when the body was cut or broke. An abort rejects.
+ */
+export declare function readRefusal(
+  body: ReadableStream<Uint8Array>,
+  signal?: AbortSignal
+): Promise<{bytes: Uint8Array<ArrayBuffer>; whole: boolean}>;
+
 /** The longest delay `setTimeout` keeps, in milliseconds: 2^31 - 1. */
 export declare const MAX_TIMER: number;
 

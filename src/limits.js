@@ -84,3 +84,42 @@ export const withinSilence = async (request, options, next, limit, onStall) => {
     return stall;
   });
 };
+
+const REFUSAL_BYTES = 1024 * 1024;
+const REFUSAL_MS = 10_000;
+
+// A refusal can be long, endless, or left open: it is read for the reason it gives, not to its end.
+export const readRefusal = async (body, signal) => {
+  const reader = body.getReader();
+  const parts = [];
+  let room = REFUSAL_BYTES;
+  let whole = false;
+  let stop;
+  const stopped = new Promise(resolve => {
+    stop = () => resolve(null);
+  });
+  const timer = setTimeout(stop, REFUSAL_MS);
+  signal?.addEventListener('abort', stop, {once: true});
+  if (signal?.aborted) stop();
+  try {
+    for (;;) {
+      const part = await Promise.race([stopped, reader.read()]);
+      if (!part) break;
+      if (part.done) {
+        whole = true;
+        break;
+      }
+      parts.push(part.value.subarray(0, room));
+      if (part.value.byteLength > room) break;
+      room -= part.value.byteLength;
+    }
+  } catch {
+    // a body that breaks has given what it could
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+    reader.cancel().catch(() => {});
+  }
+  signal?.throwIfAborted();
+  return {bytes: new Uint8Array(await new Blob(parts).arrayBuffer()), whole};
+};

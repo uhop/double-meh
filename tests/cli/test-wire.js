@@ -57,6 +57,29 @@ test('wire: an answer that goes silent halfway ends the calls that share it, and
   });
 });
 
+test('wire: a refused stream carries its reason, and an endless refusal is cut and closed', async t => {
+  await withTestServer(OPTIONS, async base => {
+    const io = create();
+    const failure = promise => promise.catch(error => error);
+    const refused = base + '/--io/status?code=403&scope=w-refused';
+    const up = io.stream.put(refused);
+    up.writable.close().catch(() => {});
+    const errors = await Promise.all([
+      failure(io.stream.get(refused)),
+      failure(up.response),
+      failure(io.records.get(refused).next())
+    ]);
+    for (const error of errors) {
+      t.ok(error instanceof io.BadStatus, 'BadStatus');
+      t.deepEqual(error.problem, {code: 403}, "the server's reason");
+    }
+    const error = await failure(io.stream.get(base + '/--io/flood?scope=w-flood'));
+    t.deepEqual([error.status, error.data?.length], [500, 1024 * 1024], 'the first 1 MiB');
+    const counters = () => io.get(base + '/--io/counters?scope=w-flood', null, {cache: false});
+    t.ok(await until(async () => (await counters()).left === 1), 'the connection was closed');
+  });
+});
+
 test('wire: a job whose monitor answers 303 resolves with the result it points at', async t => {
   await withTestServer(OPTIONS, async base => {
     const io = create();
