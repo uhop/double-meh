@@ -39,8 +39,10 @@ import type {
   StreamDuplex,
   IO,
   JobAdapter,
-  JobState
+  JobState,
+  Service
 } from '../src/index.js';
+import {installActivity} from '../src/services/activity.js';
 
 // The checkers below are declared, never invoked: `tsc` verifies the annotations, nothing
 // runs (calling a verb would fire a real request). The tests record them as assertions.
@@ -65,6 +67,18 @@ const checkSse: typeof io.sse = sse;
 const checkTrack: typeof io.track = track;
 const checkCache: typeof io.cache = cache;
 const checkRetry: typeof io.retry = retry;
+const checkActivity = (instance: IO): (() => void) => {
+  const activity = installActivity(instance, {
+    isWrite: ({method, url}) => method !== 'GET' && !url.endsWith('/search')
+  });
+  return activity.watch(({pending, writes}) => pending - writes);
+};
+const checkHold: Service['handle'] = async (_request, ctx, next) => {
+  io.activity?.hold(ctx);
+  io.activity?.resume(ctx);
+  io.activity?.end(ctx);
+  return next();
+};
 const checkMock: typeof io.mock = mock;
 const checkBundle: typeof io.bundle = bundle;
 const checkUpdate: IO['update'] = update;

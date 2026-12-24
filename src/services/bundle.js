@@ -1,8 +1,9 @@
 // @ts-self-types="./bundle.d.ts"
 import {lines, parsedBadStatus} from '../records.js';
 import {nullBodyStatus} from '../envelope.js';
+import {BUNDLE_REQUEST_MIME as REQUEST_MIME} from '../key.js';
 
-export const REQUEST_MIME = 'application/vnd.double-meh.bundle-request+json';
+export {REQUEST_MIME};
 export const BUNDLE_MIME = 'application/vnd.double-meh.bundle+json';
 export const BUNDLE_JSONL_MIME = 'application/vnd.double-meh.bundle+jsonl';
 

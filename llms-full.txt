@@ -201,13 +201,14 @@ Semantics worth knowing:
 - `io.run<T>(target)` -> `Promise<Envelope<T>>` — the raw pipeline run, bypassing option defaults.
 - `io.toEnvelope(response, target)` -> `Promise<Envelope>`.
 - `io.makeKey(options)` / `io.buildUrl(options)` / `io.makeVerb(method)`.
-- `io.inFlight` — count of live requests.
+- `io.inFlight` — count of live requests. A call has left the count when its `success` or `failure` event fires.
 
 ## Services
 
 Response-level middleware in a priority onion. Each service opts in per request (its own option
 wins) or by `theDefault`, a `boolean | ((options: Options) => boolean)`. Cache and track are on by
-default for plain GETs. All expose `attach()` / `detach()`.
+default for plain GETs. All expose `attach()` / `detach()`, except the opt-in `io.activity`, which
+only listens to the events.
 
 ### io.track — run-level GET dedup
 
@@ -318,6 +319,18 @@ outer mapping re-wrapped the final error).
 `io.mock(matcher, callback?)` registers a mock; it runs through the real pipeline, so a mocked 503
 really gets retried. `MockMatcher` is `string | RegExp | ((request, ctx) => boolean)`.
 `{exact, isActive, clear()}`
+
+### io.activity — requests in flight and unfinished writes
+
+Opt-in: `installActivity(io, {isWrite?})` from `double-meh/services/activity.js`. Install it before
+the first request; a call already under way is left out. To count head-script hand-overs, install it
+from a `__doubleMeh.setup` callback, or before `installCodeForward(io)` on a bare pipeline.
+
+- `watch(fn)` calls `fn({pending, writes})` at once and at each change, and returns the function that stops it.
+- `isWrite(request)` tells a write, once per call. Default: any method but GET, HEAD, OPTIONS, and QUERY, and never a bundle's envelope (its content type is `BUNDLE_REQUEST_MIME` in `src/key.js`).
+- `hold(ctx)` / `resume(ctx)`, for a service that waits before a resend: a held call leaves `pending`, and a held write stays in `writes`. `end(ctx)` lets go of a call before it settles.
+
+A call counts once whatever its attempts, from `request` to `success` or `failure`; a streamed one ends at its headers.
 
 ### io.bundle — request bundling
 

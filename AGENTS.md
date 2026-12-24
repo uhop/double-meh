@@ -53,7 +53,7 @@ double-meh/
 │   ├── sse.js            # Reconnecting SSE client (io.sse), built on records.js
 │   ├── code-forward.js   # __doubleMeh prelude protocol
 │   ├── sw.js             # Opt-in page half of the SW contract (io:hello, 'sw' transport, invalidation channel)
-│   ├── services/         # track, cache, retry, mock, bundle
+│   ├── services/         # track, cache, retry, mock, bundle; activity.js is opt-in
 │   ├── storage/          # cache backends: memory, fs, sqlite, cache-api, indexed-db, web-storage, opfs; auto.js is the default ladder
 │   └── transports/       # fetch
 ├── tests/                # Universal test files; cli/ = runtime-only, web/ = browser-only, server/ = wire fixtures

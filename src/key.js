@@ -6,6 +6,9 @@ const noBody = {GET: 1, HEAD: 1, OPTIONS: 1};
 // reach the key for it and need not for the unsafe verbs, whose keys only a hand-over consults.
 export const safeMethods = {GET: 1, QUERY: 1};
 
+// the type a bundle's envelope goes out as: a PUT by method, a batch of reads by content
+export const BUNDLE_REQUEST_MIME = 'application/vnd.double-meh.bundle-request+json';
+
 // FNV-1a, 32-bit: a cache discriminator, not a signature, so a sync non-cryptographic hash is the
 // right tool -- crypto.subtle is async and would push key building off the synchronous path
 const hash = text => {

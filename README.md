@@ -95,8 +95,10 @@ const envelope = await response; // status/headers arrive before the body drains
 - **Services**: [track](https://github.com/uhop/double-meh/wiki/services-track) (dedup + `adopt`),
   [cache](https://github.com/uhop/double-meh/wiki/services-cache) (TTL, 304 revalidation, pattern
   invalidation), [retry](https://github.com/uhop/double-meh/wiki/services-retry) (incl. polling),
-  [mock](https://github.com/uhop/double-meh/wiki/services-mock). Scope defaults per host with
-  predicates, or isolate consumers entirely with `io.create()`.
+  [mock](https://github.com/uhop/double-meh/wiki/services-mock), and the opt-in
+  [activity](https://github.com/uhop/double-meh/wiki/services-activity) (counts of requests in
+  flight and unfinished writes). Scope defaults per host with predicates, or isolate consumers
+  entirely with `io.create()`.
 - **Code-forward**: an inline `<head>` prelude fires requests _before_ the library loads; the
   library adopts them seamlessly —
   [Concepts: code-forward](https://github.com/uhop/double-meh/wiki/Concepts%3A-code-forward).

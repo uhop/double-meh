@@ -474,29 +474,32 @@ export const createIO = () => {
 
   const execute = async (request, ctx, handOver) => {
     ++io.inFlight;
-    io.emit('request', request, ctx);
     try {
-      let response;
-      // read before dispatch: the retry service swaps in a signal per attempt while it runs
-      const signal = ctx.options.signal;
-      try {
-        response = await abortable(dispatch(request, ctx, handOver), signal);
-      } catch (error) {
-        throw mapError(error, ctx, undefined);
-      }
       let envelope;
       try {
-        envelope = await finalize(response, ctx, request.url);
-      } catch (error) {
-        throw mapError(error, ctx, response);
+        io.emit('request', request, ctx);
+        let response;
+        // read before dispatch: the retry service swaps in a signal per attempt while it runs
+        const signal = ctx.options.signal;
+        try {
+          response = await abortable(dispatch(request, ctx, handOver), signal);
+        } catch (error) {
+          throw mapError(error, ctx, undefined);
+        }
+        try {
+          envelope = await finalize(response, ctx, request.url);
+        } catch (error) {
+          throw mapError(error, ctx, response);
+        }
+      } finally {
+        // must precede success and failure: their listeners read the count
+        --io.inFlight;
       }
       io.emit('success', envelope, ctx);
       return envelope;
     } catch (error) {
       io.emit('failure', error, ctx);
       throw error;
-    } finally {
-      --io.inFlight;
     }
   };
 

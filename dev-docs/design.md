@@ -744,8 +744,12 @@ Non-goal: double-meh ships the seam, never the components.
 A first-class, lightweight lifecycle emitter built into the core (`io.on/off/emit`). Wired events:
 `request` (a network run starts), `success` (envelope produced), `failure` (any throw), `retry`
 (per retry attempt, from the retry service), `ready` (code-forward drain complete); `io.inFlight`
-counts active network runs. The activity indicator / warn-before-unload pattern becomes a 3-line
-subscriber instead of an ad-hoc counter wired through inspectors. A cache hit still runs the
+counts active runs, and lowers before `success` and `failure` fire, so a listener reads the count
+without the run that ended. The activity indicator / warn-before-unload pattern is the opt-in
+`services/activity.js`: `io.activity.watch` hears the requests in flight and the unfinished writes.
+It counts from these events alone, so it needs no place in the services onion; a service that waits
+before a resend reports the wait through `hold` and `resume`. A bundle's envelope is a PUT that
+carries only reads, so the default rule tells it by its content type and counts no write. A cache hit still runs the
 pipeline, so it emits `request`/`success` — a `non-network` flag on the event payload is a
 possible refinement, not yet wired.
 

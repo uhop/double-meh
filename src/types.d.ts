@@ -399,6 +399,33 @@ export type MockMatcher =
   string | RegExp | ((request: PreparedRequest, ctx: RequestContext) => boolean);
 export type MockCallback = (request: PreparedRequest, ctx: RequestContext) => unknown;
 
+/** The requests in flight, and the writes that have not finished. */
+export interface ActivityCounts {
+  /** Requests in flight. */
+  pending: number;
+  /** Writes not finished, one held for a resend included. */
+  writes: number;
+}
+
+export interface ActivityOptions {
+  /**
+   * Tells a write from a read, once per call. By default a write is any method but `GET`, `HEAD`,
+   * `OPTIONS`, and `QUERY`, and a bundle's envelope is no write, because it carries only reads.
+   */
+  isWrite?(request: PreparedRequest): boolean;
+}
+
+export interface Activity {
+  /** Hears the counts at once and at each change; returns the function that stops it. */
+  watch(fn: (counts: ActivityCounts) => void): () => void;
+  /** For a service that waits before it sends a request again: nothing in flight, and a write still unfinished. */
+  hold(ctx: RequestContext): void;
+  /** Ends a `hold`: the request is in flight again. */
+  resume(ctx: RequestContext): void;
+  /** Lets go of a request before it settles, as when the page leaves; what it does later counts for nothing. */
+  end(ctx: RequestContext): void;
+}
+
 export interface Mock {
   (matcher: MockMatcher, callback?: MockCallback): IO;
   exact: Map<string, MockCallback>;
@@ -599,6 +626,8 @@ export interface IO extends Verbs {
   retry: Retry;
   mock: Mock;
   bundle: Bundle;
+  /** Present after `installActivity(io)` (the opt-in `double-meh/services/activity.js` module). */
+  activity?: Activity;
   /** Present after `installSW(io)` (the opt-in `double-meh/sw.js` module). */
   sw?: SW;
   /** Present after `installChannel(io)` (the opt-in `double-meh/sw.js` module). */
@@ -616,6 +645,7 @@ export interface IO extends Verbs {
   makeKey(options: Options): string;
   buildUrl(options: Options): string;
   makeVerb(method: string): Verb;
+  /** The calls running now. A call has left the count when its `success` or `failure` fires. */
   inFlight: number;
 
   IOError: typeof IOError;

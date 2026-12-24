@@ -119,6 +119,50 @@ test('lifecycle events fire around a request', async t => {
   await reset();
 });
 
+test('io.inFlight: the call an event ends is no longer counted when the event fires', async t => {
+  const seen = [];
+  const note = name => () => seen.push([name, io.inFlight]);
+  const listeners = ['request', 'success', 'failure'].map(name => [name, note(name)]);
+  for (const [name, fn] of listeners) io.on(name, fn);
+  try {
+    serve(() => json({ok: true}));
+    await io.get('https://example.com/count', null, {cache: false});
+    serve(() => json({}, {status: 500}));
+    await t.rejects(io.get('https://example.com/count-fail', null, {cache: false}));
+  } finally {
+    for (const [name, fn] of listeners) io.off(name, fn);
+  }
+  t.deepEqual(
+    seen,
+    [
+      ['request', 1],
+      ['success', 0],
+      ['request', 1],
+      ['failure', 0]
+    ],
+    'a spinner that reads the count in each event goes away'
+  );
+  await reset();
+});
+
+test('io.inFlight: a request listener that throws leaves nothing counted', async t => {
+  const failures = [];
+  const broken = () => {
+    throw new Error('broken listener');
+  };
+  const onFailure = error => failures.push(error.message);
+  io.on('request', broken).on('failure', onFailure);
+  serve(() => json({ok: true}));
+  try {
+    await t.rejects(io.get('https://example.com/broken-listener', null, {cache: false}));
+  } finally {
+    io.off('request', broken).off('failure', onFailure);
+  }
+  t.equal(io.inFlight, 0, 'the call that never went out is not in flight');
+  t.deepEqual(failures, ['broken listener'], 'the run threw, so it reports a failure');
+  await reset();
+});
+
 test('problem: a problem+json body is the parsed problem document', async t => {
   serve(
     () =>

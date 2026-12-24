@@ -28,8 +28,9 @@ src/                      # Source code (plain ESM, no build step; published as-
 │   ├── cache.js          # App-governed cache (on by default for GETs, TTL, 304 revalidation)
 │   ├── retry.js          # Verb-safety-aware retry (+ polling via continueRetries, a limit per attempt)
 │   ├── mock.js           # Serverless mocking; composes with the real pipeline
-│   └── bundle.js         # Batches GETs and QUERYs into one PUT to a bundler (buffered or streamed +jsonl);
-│                         #   unbundles the buffered form by MIME from any endpoint
+│   ├── bundle.js         # Batches GETs and QUERYs into one PUT to a bundler (buffered or streamed +jsonl);
+│   │                     #   unbundles the buffered form by MIME from any endpoint
+│   └── activity.js       # Opt-in counts of requests in flight and unfinished writes, from the events
 ├── storage/              # Swappable cache backends (get/set/delete/clear/keys)
 │   ├── memory.js         # Map-backed default (per instance, no persistence)
 │   ├── fs.js             # One file per entry in the OS cache dir; atomic temp+rename writes
@@ -72,7 +73,7 @@ src/index.js
 ├── src/services/cache.js   → src/key.js, src/storage/memory.js
 ├── src/services/retry.js   → src/envelope.js
 ├── src/services/mock.js    → src/key.js
-├── src/services/bundle.js  → src/records.js
+├── src/services/bundle.js  → src/records.js, src/envelope.js, src/key.js
 ├── src/helpers.js
 ├── src/encoders.js
 ├── src/records.js          → src/envelope.js
@@ -84,6 +85,7 @@ src/storage/sqlite.js       → src/storage/cache-dir.js   (opt-in import)
 src/storage/cache-api.js                                 (opt-in import)
 src/encoders/zlib.js                                     (opt-in import)
 src/sw.js                   → src/key.js                  (opt-in import)
+src/services/activity.js    → src/key.js                  (opt-in import)
 ```
 
 ## Testing
