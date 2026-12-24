@@ -334,7 +334,7 @@ the first request; a call already under way is left out. To count head-script ha
 from a `__doubleMeh.setup` callback, or before `installCodeForward(io)` on a bare pipeline.
 
 - `watch(fn)` calls `fn({pending, writes})` at once and at each change, and returns the function that stops it.
-- `isWrite(request)` tells a write, once per call. Default: any method but GET, HEAD, OPTIONS, and QUERY, and never a bundle's envelope (its content type is `BUNDLE_REQUEST_MIME` in `src/key.js`).
+- `isWrite(request)` tells a write, once per call. Default: any method but GET, HEAD, OPTIONS, and QUERY, and never a bundle's envelope (`isWrite` in `src/key.js`).
 - `hold(ctx)` / `resume(ctx)`, for a service that waits before a resend: a held call leaves `pending`, and a held write stays in `writes`. `end(ctx)` lets go of a call before it settles.
 
 A call counts once whatever its attempts, from `request` to `success` or `failure`; a streamed one ends at its headers.

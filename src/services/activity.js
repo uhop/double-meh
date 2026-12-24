@@ -1,10 +1,5 @@
 // @ts-self-types="./activity.d.ts"
-import {BUNDLE_REQUEST_MIME} from '../key.js';
-
-const readMethods = {GET: 1, HEAD: 1, OPTIONS: 1, QUERY: 1};
-
-const writesByMethod = request =>
-  !readMethods[request.method] && request.headers.get('content-type') !== BUNDLE_REQUEST_MIME;
+import {isWrite as writesByMethod} from '../key.js';
 
 export const installActivity = (io, {isWrite = writesByMethod} = {}) => {
   const calls = new WeakMap();

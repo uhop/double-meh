@@ -1,8 +1,8 @@
 // @ts-self-types="./helpers.d.ts"
+import {MAX_TIMER} from './limits.js';
+
 const CONFLICT_RETRIES = 3;
 const URL_LIMIT = 2000;
-// setTimeout fires at once past this delay
-const MAX_TIMER = 0x7fffffff;
 
 // a status poll and the results read take the submit's transport and limits, never what shapes
 // the submit's URL or body: a query, an If-Match, or an idempotency key would change the read

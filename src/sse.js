@@ -1,8 +1,7 @@
 // @ts-self-types="./sse.d.ts"
 import {isAbort, FailedIO} from './envelope.js';
+import {MAX_TIMER} from './limits.js';
 import {lines, parsedBadStatus} from './records.js';
-
-const MAX_RETRY = 2 ** 31 - 1; // setTimeout's ceiling
 
 const sleep = (ms, signal) => {
   if (!signal) return new Promise(resolve => setTimeout(resolve, ms));
@@ -105,7 +104,7 @@ export const installSse = io => {
                 // only ASCII digits, per the spec: Number('') is 0, which would zero the
                 // reconnect delay. Clamped because a larger value overflows setTimeout's
                 // 32-bit range and fires immediately — the same storm by another route
-                if (/^\d+$/.test(value)) delay = Math.min(Number(value), MAX_RETRY);
+                if (/^\d+$/.test(value)) delay = Math.min(Number(value), MAX_TIMER);
               }
             }
           } catch (error) {

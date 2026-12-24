@@ -47,6 +47,7 @@ double-meh/
 │   ├── io.js             # Core pipeline + createIO() factory
 │   ├── envelope.js       # Envelope + errors (IOError/FailedIO/TimedOut/BadStatus)
 │   ├── key.js            # URL building + canonical request identity
+│   ├── limits.js         # Time limits on one attempt
 │   ├── helpers.js        # io.update(), io.paginate(), io.getByIds(), io.job()
 │   ├── encoders.js       # compress option: gzip/deflate; encoders/ holds opt-in br/zstd (node:zlib)
 │   ├── records.js        # io.records (JSONL / json-seq) + the shared lines() splitter

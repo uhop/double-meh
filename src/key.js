@@ -9,6 +9,12 @@ export const safeMethods = {GET: 1, QUERY: 1};
 // the type a bundle's envelope goes out as: a PUT by method, a batch of reads by content
 export const BUNDLE_REQUEST_MIME = 'application/vnd.double-meh.bundle-request+json';
 
+export const isBundle = request => request.headers.get('content-type') === BUNDLE_REQUEST_MIME;
+
+const readMethods = {GET: 1, HEAD: 1, OPTIONS: 1, QUERY: 1};
+
+export const isWrite = request => !readMethods[request.method] && !isBundle(request);
+
 // FNV-1a, 32-bit: a cache discriminator, not a signature, so a sync non-cryptographic hash is the
 // right tool -- crypto.subtle is async and would push key building off the synchronous path
 const hash = text => {

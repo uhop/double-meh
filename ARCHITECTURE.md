@@ -13,6 +13,7 @@ src/                      # Source code (plain ESM, no build step; published as-
 ├── io.js                 # Core pipeline + createIO() factory (verbs, run, dispatch, events)
 ├── envelope.js           # Response envelope + error taxonomy (IOError/FailedIO/TimedOut/BadStatus)
 ├── key.js                # URL building, canonicalization, request identity (makeKey)
+├── limits.js             # Time limits on one attempt, on a signal of its own
 ├── helpers.js            # io.update() (conditional RMW), io.paginate() (row iterator), io.getByIds(), io.job() (async request-reply)
 ├── encoders.js           # io.encoders registry + compress option (gzip/deflate via CompressionStream)
 ├── encoders/
@@ -71,15 +72,16 @@ src/index.js
 ├── src/transports/fetch.js
 ├── src/services/track.js
 ├── src/services/cache.js   → src/key.js, src/storage/memory.js
-├── src/services/retry.js   → src/envelope.js
+├── src/services/retry.js   → src/envelope.js, src/limits.js
 ├── src/services/mock.js    → src/key.js
 ├── src/services/bundle.js  → src/records.js, src/envelope.js, src/key.js
-├── src/helpers.js
+├── src/helpers.js          → src/limits.js
 ├── src/encoders.js
 ├── src/records.js          → src/envelope.js
-├── src/sse.js              → src/records.js, src/envelope.js
+├── src/sse.js              → src/records.js, src/envelope.js, src/limits.js
 └── src/code-forward.js
 
+src/limits.js               → src/envelope.js
 src/storage/fs.js           → src/storage/cache-dir.js   (opt-in import)
 src/storage/sqlite.js       → src/storage/cache-dir.js   (opt-in import)
 src/storage/cache-api.js                                 (opt-in import)
