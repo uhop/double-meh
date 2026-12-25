@@ -310,7 +310,7 @@ export interface Deferred<T> {
   settled?: boolean;
   /** A hand-over the cache won't keep: held until a call takes it, or until this moment, which moves to `retainMs` after its answer lands. */
   retainUntil?: number;
-  /** How many callers have joined this entry. */
+  /** How many callers joined this entry and have not aborted. */
   takers?: number;
 }
 

@@ -646,37 +646,38 @@ export const createIO = () => {
       const entry = track.flyByKey(ctx.key);
       // refcounted cancellation: the wire runs on the entry's own signal; a caller's abort
       // detaches only that caller, and the wire aborts when the last waiter leaves
-      if (entry.waiters === undefined) {
-        entry.waiters = 0;
-        entry.controller = new AbortController();
-      }
-      ++entry.waiters;
+      entry.takers = (entry.takers || 0) + 1;
       const callerSignal = options.signal;
       if (callerSignal) {
         const detach = () => {
-          // an answer on its way from elsewhere outlives its waiters
-          if (--entry.waiters || entry.reservedUntil !== undefined) return;
+          if (--entry.takers) return;
+          const {controller} = entry;
+          // an answer on its way from elsewhere outlives its waiters and their request
+          if (entry.reservedUntil !== undefined) entry.controller = undefined;
           // must precede the abort: a call made from here on starts its own request
-          if (track.deferred[ctx.key] === entry) delete track.deferred[ctx.key];
-          entry.controller.abort(callerSignal.reason);
+          else if (track.deferred[ctx.key] === entry) delete track.deferred[ctx.key];
+          controller?.abort(callerSignal.reason);
         };
         callerSignal.addEventListener('abort', detach, {once: true});
         const unhook = () => callerSignal.removeEventListener('abort', detach);
         entry.promise.then(unhook, unhook);
       }
       // a held hand-over is one-shot: its taker gets it and the table lets it go
-      entry.takers = (entry.takers || 0) + 1;
       if (entry.settled && entry.retainUntil !== undefined && track.deferred[ctx.key] === entry) {
         delete track.deferred[ctx.key];
       }
       // nobody adopted the reserved key in time, so this call sends the request for every waiter
-      const lapsed = entry.reservedUntil <= Date.now();
+      const lapsed = !entry.controller && entry.reservedUntil <= Date.now();
       if (!wait && (lapsed || !entry.flying)) {
+        const controller = (entry.controller = new AbortController());
         entry.flying = true;
         entry.reservedUntil = undefined;
-        request.signal = entry.controller.signal;
-        const runCtx = {options: {...options, signal: entry.controller.signal}, key: ctx.key};
-        execute(request, runCtx).then(entry.resolve, entry.reject);
+        request.signal = controller.signal;
+        const runCtx = {options: {...options, signal: controller.signal}, key: ctx.key};
+        execute(request, runCtx).then(entry.resolve, error => {
+          // a request that its waiters gave up leaves the entry to the answer on its way
+          if (entry.controller === controller) entry.reject(error);
+        });
       }
       return waitFor(entry, ctx);
     }

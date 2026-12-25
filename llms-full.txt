@@ -228,14 +228,15 @@ durable copy. Targets normalize through `normalizeTarget` (`src/key.js`): a `Req
 only method, URL and `Accept`, so its `cache`/`mode`/`credentials` never read as `Options`. Cancellation is
 refcounted: a caller's abort detaches only that caller, rejecting with its own error; the wire
 aborts when the last waiter leaves, and a signalless caller pins it to completion. A call made after
-that last abort, even in the same turn, sends a request of its own.
+that last abort, even in the same turn, sends a request of its own, or waits for the hand-over when
+the key has one on its way: a hand-over outlives the waiters that aborted, held as if none had come.
 
 `{active, theDefault, deferred, flyByKey(key), fly(options), isFlying(options), isFlyingByKey(key), untaken(), optIn(options)}`
 
 `untaken()` returns the keys of the hand-overs, given to `io.adopt` or reserved by `fly`, that no
 call has taken, cached GETs and unclaimed bundle parts included. A key leaves the list when a call
 takes it, or `retainMs` after its response lands (after `fly` when none comes). A call that streams,
-sets `decode`, or passes `track: false` takes none.
+sets `decode`, passes `track: false`, or aborts before the response lands takes none.
 
 QUERY (RFC 10008) is registered as a verb alongside the rest: `io.query(url, criteria)`, criteria
 in the body, not the query string. It is safe and idempotent, so `track` and `cache` opt in for it

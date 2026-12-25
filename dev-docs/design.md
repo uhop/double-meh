@@ -416,7 +416,9 @@ answering at the cache's level (priority 50), so inspectors, events, and the ser
 **refcounted** — the wire request runs on the entry's own `AbortController`; a caller's abort detaches
 only that caller (its promise rejects with its own error), and the wire aborts when the last waiter
 leaves. The entry leaves the table before that abort, so a call made in the same turn starts a request
-of its own; a reserved or adopted key keeps its entry, since its answer comes from elsewhere. This replaced the earlier shared fate where the leader's abort rejected all followers.
+of its own. A reserved or adopted key keeps its entry, since its answer comes from elsewhere: a request
+of ours aborted under it rejects nobody, and an answer that lands after every waiter left is held as if
+none had come. This replaced the earlier shared fate where the leader's abort rejected all followers.
 
 ### cache
 

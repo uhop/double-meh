@@ -45,7 +45,8 @@ export const installTrack = io => {
     // the key may have passed to a newer entry
     if (deferred[key] !== entry) return;
     const until = Date.now() + io.track.retainMs;
-    if (forget(key)) windows.set(key, until);
+    // no takers are left when every waiter aborted: nobody has the answer
+    if (forget(key) || entry.takers === 0) windows.set(key, until);
     // a held hand-over outlives its own promise only while nobody has taken it: the
     // response can land before the application loads, and a non-GET has no cache behind
     // it to keep the value
@@ -77,14 +78,17 @@ export const installTrack = io => {
   const cacheKeeps = target => !!io.cache && io.cache.isActive && io.cache.optIn(target);
   const handOver = (key, target, until) => {
     sweep();
+    // a write of our own in flight answers its callers alone
+    const method = (target.method || 'GET').toUpperCase();
+    if (deferred[key]?.controller && !safeMethods[method]) delete deferred[key];
     const entry = entryOf(key);
-    // a request under way never lapses, an adopted one included; retainMs 0 turns off only the hold
-    if (!entry.flying || entry.reservedUntil) {
+    if (!entry.settled) {
+      // an adopted answer never lapses; retainMs 0 turns off only the hold
       const lapse = io.track.retainMs > 0 ? until : Infinity;
       entry.reservedUntil = Math.max(entry.reservedUntil || 0, lapse);
     }
     entry.flying = true;
-    if (!cacheKeeps(target)) entry.retainUntil = until;
+    if (!cacheKeeps(target)) entry.retainUntil = Math.max(entry.retainUntil || 0, until);
     if (entry.takers) return entry;
     forget(key);
     if (until === Infinity) coming.add(key);
