@@ -415,7 +415,8 @@ on its deferreds; `io.adopt` resolves one by running the pipeline with the hande
 answering at the cache's level (priority 50), so inspectors, events, and the services above see it. _(built 2026-07-04:)_ cancellation is
 **refcounted** — the wire request runs on the entry's own `AbortController`; a caller's abort detaches
 only that caller (its promise rejects with its own error), and the wire aborts when the last waiter
-leaves. This replaced the earlier shared fate where the leader's abort rejected all followers.
+leaves. The entry leaves the table before that abort, so a call made in the same turn starts a request
+of its own; a reserved or adopted key keeps its entry, since its answer comes from elsewhere. This replaced the earlier shared fate where the leader's abort rejected all followers.
 
 ### cache
 

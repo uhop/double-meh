@@ -42,13 +42,15 @@ export const installTrack = io => {
   const land = (key, entry) => {
     entry.settled = true;
     entry.reservedUntil = undefined;
+    // the key may have passed to a newer entry
+    if (deferred[key] !== entry) return;
     const until = Date.now() + io.track.retainMs;
     if (forget(key)) windows.set(key, until);
     // a held hand-over outlives its own promise only while nobody has taken it: the
     // response can land before the application loads, and a non-GET has no cache behind
     // it to keep the value
     if (entry.retainUntil !== undefined && !entry.takers) entry.retainUntil = until;
-    else if (deferred[key] === entry) delete deferred[key];
+    else delete deferred[key];
   };
 
   const entryOf = key => {

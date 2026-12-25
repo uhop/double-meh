@@ -227,7 +227,8 @@ is not held, because the cache is its
 durable copy. Targets normalize through `normalizeTarget` (`src/key.js`): a `Request` contributes
 only method, URL and `Accept`, so its `cache`/`mode`/`credentials` never read as `Options`. Cancellation is
 refcounted: a caller's abort detaches only that caller, rejecting with its own error; the wire
-aborts when the last waiter leaves, and a signalless caller pins it to completion.
+aborts when the last waiter leaves, and a signalless caller pins it to completion. A call made after
+that last abort, even in the same turn, sends a request of its own.
 
 `{active, theDefault, deferred, flyByKey(key), fly(options), isFlying(options), isFlyingByKey(key), untaken(), optIn(options)}`
 

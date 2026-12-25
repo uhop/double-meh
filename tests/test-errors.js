@@ -370,3 +370,48 @@ test('problem: a MIME processor is the seam for XML and other legacy types', asy
     t.equal(error.problem, error.data, 'and it is data itself');
   }
 });
+
+/** The rejections that nobody handled while `act` ran. */
+const strayRejections = async act => {
+  const strays = [];
+  const {process} = globalThis;
+  const onStray = event => {
+    event.preventDefault?.();
+    strays.push(event.reason ?? event);
+  };
+  if (process?.on) process.on('unhandledRejection', onStray);
+  else addEventListener('unhandledrejection', onStray);
+  await act();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  if (process?.off) process.off('unhandledRejection', onStray);
+  else removeEventListener('unhandledrejection', onStray);
+  return strays;
+};
+
+test('a call aborted before it is sent leaves no rejection behind', async t => {
+  serve(async request => {
+    request.signal.throwIfAborted();
+    return json({});
+  });
+  const url = 'https://example.com/aborted-early';
+  const calls = {
+    post: options => io.post(url, {a: 1}, options),
+    'post with retry': options => io.post(url, {a: 1}, {...options, retry: true}),
+    'post with readTimeout': options => io.post(url, {a: 1}, {...options, readTimeout: 1000}),
+    'untracked get': options => io.get(url, null, {...options, track: false}),
+    'streamed get': options => io.stream.get(url, null, options)
+  };
+  const strays = await strayRejections(async () => {
+    for (const [name, call] of Object.entries(calls)) {
+      const before = await call({signal: AbortSignal.abort()}).catch(error => error);
+      t.equal(before.name, 'AbortError', name + ', aborted before the call');
+      const controller = new AbortController();
+      const pending = call({signal: controller.signal});
+      controller.abort();
+      const during = await pending.catch(error => error);
+      t.equal(during.name, 'AbortError', name + ', aborted in the same turn');
+    }
+  });
+  t.deepEqual(strays, [], 'the caller had them all');
+  await reset();
+});

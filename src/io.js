@@ -523,13 +523,14 @@ export const createIO = () => {
   const abortable = (promise, signal) => {
     if (!signal) return promise;
     return new Promise((resolve, reject) => {
-      if (signal.aborted) return void reject(abortError(signal));
       const onAbort = () => reject(abortError(signal));
-      signal.addEventListener('abort', onAbort, {once: true});
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, {once: true});
       const settle = fn => value => {
         signal.removeEventListener('abort', onAbort);
         fn(value);
       };
+      // after an abort too: the promise always needs its handlers
       promise.then(settle(resolve), settle(reject));
     });
   };
@@ -652,7 +653,11 @@ export const createIO = () => {
       const callerSignal = options.signal;
       if (callerSignal) {
         const detach = () => {
-          if (--entry.waiters === 0) entry.controller.abort(callerSignal.reason);
+          // an answer on its way from elsewhere outlives its waiters
+          if (--entry.waiters || entry.reservedUntil !== undefined) return;
+          // must precede the abort: a call made from here on starts its own request
+          if (track.deferred[ctx.key] === entry) delete track.deferred[ctx.key];
+          entry.controller.abort(callerSignal.reason);
         };
         callerSignal.addEventListener('abort', detach, {once: true});
         const unhook = () => callerSignal.removeEventListener('abort', detach);
@@ -670,8 +675,6 @@ export const createIO = () => {
         if (lapsed) {
           entry.resent = true;
           entry.reservedUntil = undefined;
-          // the waiters that all left before this call have aborted it
-          if (entry.controller.signal.aborted) entry.controller = new AbortController();
         }
         request.signal = entry.controller.signal;
         const runCtx = {options: {...options, signal: entry.controller.signal}, key: ctx.key};
