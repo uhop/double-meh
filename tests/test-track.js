@@ -769,3 +769,35 @@ test('a reserved key outlives its waiters', async t => {
   t.deepEqual(await answerOf(dm, target), {from: 'head'});
   t.equal(sent.length, 0);
 });
+
+/** An instance on a slow network, with a second transport that answers at once. */
+const twoWays = () => {
+  const {dm, sent} = slowNetwork();
+  dm.cache.detach();
+  dm.registerTransport('other', () => json({from: 'other'}));
+  return {dm, sent, viaOther: {transport: 'other', mock: false}};
+};
+
+test('a request in flight is shared only with calls that opt in to tracking', async t => {
+  const {dm, sent, viaOther} = twoWays();
+  const target = {url: 'https://example.com/own-way'};
+  const {theDefault} = dm.track;
+  dm.track.theDefault = options => !options.fresh && theDefault(options);
+  const first = answerOf(dm, target);
+  await later(5);
+  const asked = answerOf(dm, target, {...viaOther, track: true});
+  t.deepEqual(await answerOf(dm, target, viaOther), {from: 'other'}, 'a transport of its own');
+  t.deepEqual(await answerOf(dm, target, {fresh: true}), {from: 'network', n: 2}, 'theDefault');
+  t.deepEqual(await first, {from: 'network', n: 1});
+  t.deepEqual(await asked, {from: 'network', n: 1}, 'track: true shares');
+  t.equal(sent.length, 2);
+});
+
+test("a call answers a 'wait' on its key, one with its own transport too", async t => {
+  const {dm, viaOther} = twoWays();
+  const target = {url: 'https://example.com/waited'};
+  const waiting = answerOf(dm, target, {track: 'wait'});
+  await later(5);
+  t.deepEqual(await answerOf(dm, target, viaOther), {from: 'other'});
+  t.deepEqual(await waiting, {from: 'other'});
+});

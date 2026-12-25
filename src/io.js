@@ -132,8 +132,9 @@ const abortError = signal =>
     ? signal.reason
     : new DOMException('This operation was aborted', 'AbortError');
 
-// a lapsed reservation stops claiming its key once a call has sent the request
-const isClaim = entry => !!entry && !entry.resent;
+// a key that another route or a later call answers; our own request in flight claims nothing
+const isClaim = entry =>
+  !!entry && (!entry.flying || !!entry.settled || entry.reservedUntil !== undefined);
 
 const timedOutNotAborted = ctx =>
   !!(ctx.timeoutSignal && ctx.timeoutSignal.aborted) && !(ctx.userSignal && ctx.userSignal.aborted);
@@ -672,10 +673,7 @@ export const createIO = () => {
       const lapsed = entry.reservedUntil <= Date.now();
       if (!wait && (lapsed || !entry.flying)) {
         entry.flying = true;
-        if (lapsed) {
-          entry.resent = true;
-          entry.reservedUntil = undefined;
-        }
+        entry.reservedUntil = undefined;
         request.signal = entry.controller.signal;
         const runCtx = {options: {...options, signal: entry.controller.signal}, key: ctx.key};
         execute(request, runCtx).then(entry.resolve, entry.reject);
