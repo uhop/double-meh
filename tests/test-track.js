@@ -486,9 +486,11 @@ test('untaken: a hand-over leaves the list retainMs after its answer lands', asy
   for (const cache of [true, false]) {
     const {dm} = handedTo({cache, retainMs: 20});
     const url = 'https://example.com/untaken-window';
-    dm.adopt(url, later(40, json({from: 'head'})));
+    const source = Promise.withResolvers();
+    dm.adopt(url, source.promise);
     await later(30);
     t.deepEqual(dm.track.untaken(), [dm.makeKey({url})], 'still on the way past retainMs');
+    source.resolve(json({from: 'head'}));
     await later(60);
     t.deepEqual(dm.track.untaken(), [], 'gone');
   }
@@ -515,9 +517,13 @@ test('a call joins a hand-over still on the way, however long it takes', async t
   for (const retainMs of [5, 0]) {
     const {dm, sent} = handedTo({retainMs});
     const target = {method: 'POST', url: 'https://example.com/slow-adopted'};
-    dm.adopt(target, later(40, json({from: 'head'})));
+    const source = Promise.withResolvers();
+    dm.adopt(target, source.promise);
     await later(20);
-    t.deepEqual((await dm.run(target)).data, {from: 'head'}, 'retainMs ' + retainMs);
+    const joined = dm.run(target);
+    await later(0);
+    source.resolve(json({from: 'head'}));
+    t.deepEqual((await joined).data, {from: 'head'}, 'retainMs ' + retainMs);
     t.equal(sent.length, 0, 'the request is not sent twice');
   }
 });
@@ -567,10 +573,14 @@ test('fly on a key already handed over keeps the hand-over', async t => {
   holding.dm.track.fly(target);
   t.deepEqual((await holding.dm.run(target)).data, {from: 'held'}, 'one whose answer is held');
   const slow = handedTo({retainMs: 5});
-  slow.dm.adopt(target, later(40, json({from: 'slow'})));
+  const source = Promise.withResolvers();
+  slow.dm.adopt(target, source.promise);
   slow.dm.track.fly(target);
   await later(20);
-  t.deepEqual((await slow.dm.run(target)).data, {from: 'slow'}, 'one on its way past retainMs');
+  const joined = slow.dm.run(target);
+  await later(0);
+  source.resolve(json({from: 'slow'}));
+  t.deepEqual((await joined).data, {from: 'slow'}, 'one on its way past retainMs');
   t.equal(holding.sent.length + slow.sent.length, 0, 'nothing went to the network');
 });
 
@@ -613,15 +623,16 @@ test('a reserved key that nobody adopts is asked for by the first call past reta
 });
 
 test('a late request for a reserved key outlives the waiters that left before it', async t => {
-  const {dm} = handedTo({retainMs: 30});
+  const {dm} = handedTo({retainMs: 100});
   const target = {url: 'https://example.com/lost-left'};
   const controller = new AbortController();
   dm.track.fly(target);
   const left = answerOf(dm, target, {signal: controller.signal});
+  await later(5);
   controller.abort();
   t.equal((await left).name, 'AbortError', 'the waiter left');
   const stayed = answerOf(dm, target);
-  await later(60);
+  await later(120);
   t.deepEqual(await answerOf(dm, target), {from: 'network', n: 1});
   t.deepEqual(await stayed, {from: 'network', n: 1}, 'one that stayed');
 });
@@ -658,19 +669,23 @@ test('a key adopted in time never lapses', async t => {
     const {dm, sent} = handedTo({retainMs: 10});
     const target = {method, url: 'https://example.com/slow-taken'};
     dm.track.fly(target);
-    dm.adopt(target, later(80, json({from: 'head'})));
+    const source = Promise.withResolvers();
+    dm.adopt(target, source.promise);
     const early = answerOf(dm, target);
     await later(40);
-    t.deepEqual(await Promise.all([answerOf(dm, target), early]), [{from: 'head'}, {from: 'head'}]);
+    const late = answerOf(dm, target);
+    await later(0);
+    source.resolve(json({from: 'head'}));
+    t.deepEqual(await Promise.all([late, early]), [{from: 'head'}, {from: 'head'}]);
     t.equal(sent.length, 0, method + ': nothing was sent');
   }
 });
 
 test('a reserved key that the page answers itself is not lost', async t => {
-  const {dm, sent} = handedTo({retainMs: 40});
+  const {dm, sent} = handedTo({retainMs: 10});
   const target = {method: 'POST', url: 'https://example.com/self-answered'};
   const reserved = dm.track.fly(target);
-  await later(20);
+  dm.track.retainMs = 60000;
   reserved.resolve({data: {from: 'page'}});
   await later(30);
   t.deepEqual(await answerOf(dm, target), {from: 'page'}, 'past the reservation, within the hold');
@@ -688,25 +703,26 @@ test('retainMs 0: a reserved GET waits for its delivery', async t => {
   t.equal(sent.length, 0);
 });
 
-/** An instance whose network answers after `ms`, with the requests it was sent. */
-const slowNetwork = ({retainMs = 60000, ms = 20} = {}) => {
+/** An instance whose network answers once `answer()` is called, with the requests it was sent. */
+const slowNetwork = ({retainMs = 60000} = {}) => {
   const dm = isolated();
   dm.track.retainMs = retainMs;
   const sent = [];
+  const gate = Promise.withResolvers();
   dm.mock(
     () => true,
     async request => {
       const n = sent.push(request);
-      await later(ms);
+      await gate.promise;
       return json({from: 'network', n});
     }
   );
-  return {dm, sent};
+  return {dm, sent, answer: gate.resolve};
 };
 
 test('a call made as the last waiter leaves sends a request of its own', async t => {
   for (const lost of [false, true]) {
-    const {dm, sent} = slowNetwork({retainMs: 10});
+    const {dm, sent, answer} = slowNetwork({retainMs: 10});
     const target = {url: 'https://example.com/left-' + lost};
     if (lost) {
       dm.track.fly(target);
@@ -719,6 +735,7 @@ test('a call made as the last waiter leaves sends a request of its own', async t
     t.notOk(dm.track.isFlying(target), 'nothing is under way');
     const next = answerOf(dm, target);
     t.equal((await left).message, 'mine', 'the waiter that left gets its own error');
+    answer();
     t.deepEqual(await next, {from: 'network', n: 2}, 'and the next call an answer');
     t.deepEqual(
       sent.map(request => request.signal.aborted),
@@ -729,7 +746,8 @@ test('a call made as the last waiter leaves sends a request of its own', async t
 });
 
 test("a 'wait' call that leaves takes its key along", async t => {
-  const {dm, sent} = slowNetwork();
+  const {dm, sent, answer} = slowNetwork();
+  answer();
   const target = {url: 'https://example.com/left-wait'};
   const controller = new AbortController();
   const left = answerOf(dm, target, {track: 'wait', signal: controller.signal});
@@ -749,11 +767,15 @@ test('a hand-over given as the last waiter leaves is neither lost nor cut short'
   const left = answerOf(dm, target, {signal: controller.signal});
   await later(5);
   controller.abort();
-  dm.adopt(target, later(60, json({from: 'head'}))).catch(() => {});
+  const source = Promise.withResolvers();
+  dm.adopt(target, source.promise).catch(() => {});
   t.equal((await left).name, 'AbortError');
   await later(35);
   t.deepEqual(dm.track.untaken(), [dm.makeKey(target)], 'still on its way past retainMs');
-  t.deepEqual(await answerOf(dm, target), {from: 'head'});
+  const next = answerOf(dm, target);
+  await later(0);
+  source.resolve(json({from: 'head'}));
+  t.deepEqual(await next, {from: 'head'});
   t.equal(sent.length, 1, 'the one that was aborted');
 });
 
@@ -763,6 +785,7 @@ test('a reserved key outlives its waiters', async t => {
   dm.track.fly(target);
   const controller = new AbortController();
   const left = answerOf(dm, target, {signal: controller.signal});
+  await later(5);
   controller.abort();
   t.equal((await left).name, 'AbortError');
   dm.adopt(target, json({from: 'head'}));
@@ -772,14 +795,14 @@ test('a reserved key outlives its waiters', async t => {
 
 /** An instance on a slow network, with a second transport that answers at once. */
 const twoWays = () => {
-  const {dm, sent} = slowNetwork();
+  const {dm, sent, answer} = slowNetwork();
   dm.cache.detach();
   dm.registerTransport('other', () => json({from: 'other'}));
-  return {dm, sent, viaOther: {transport: 'other', mock: false}};
+  return {dm, sent, answer, viaOther: {transport: 'other', mock: false}};
 };
 
 test('a request in flight is shared only with calls that opt in to tracking', async t => {
-  const {dm, sent, viaOther} = twoWays();
+  const {dm, sent, answer, viaOther} = twoWays();
   const target = {url: 'https://example.com/own-way'};
   const {theDefault} = dm.track;
   dm.track.theDefault = options => !options.fresh && theDefault(options);
@@ -787,7 +810,10 @@ test('a request in flight is shared only with calls that opt in to tracking', as
   await later(5);
   const asked = answerOf(dm, target, {...viaOther, track: true});
   t.deepEqual(await answerOf(dm, target, viaOther), {from: 'other'}, 'a transport of its own');
-  t.deepEqual(await answerOf(dm, target, {fresh: true}), {from: 'network', n: 2}, 'theDefault');
+  const fresh = answerOf(dm, target, {fresh: true});
+  await later(0);
+  answer();
+  t.deepEqual(await fresh, {from: 'network', n: 2}, 'theDefault');
   t.deepEqual(await first, {from: 'network', n: 1});
   t.deepEqual(await asked, {from: 'network', n: 1}, 'track: true shares');
   t.equal(sent.length, 2);
@@ -805,23 +831,28 @@ test("a call answers a 'wait' on its key, one with its own transport too", async
 test('an adopted answer outlives our own request, once its waiters have left', async t => {
   for (const cache of [true, false]) {
     for (const asked of ['before it lands', 'after it landed']) {
-      const {dm, sent} = slowNetwork({ms: 100});
+      const {dm, sent} = slowNetwork();
       if (!cache) dm.cache.detach();
       const target = {url: 'https://example.com/given-up'};
       const controller = new AbortController();
       const left = answerOf(dm, target, {signal: controller.signal});
       await later(5);
-      const adopted = dm.adopt(target, later(30, json({from: 'head'}))).catch(error => error);
+      const source = Promise.withResolvers();
+      const adopted = dm.adopt(target, source.promise).catch(error => error);
       controller.abort();
       t.equal((await left).name, 'AbortError', 'the waiter left');
       t.ok(sent[0].signal.aborted, 'and its request was aborted');
       const name = 'asked ' + asked + ', cache ' + cache;
       if (asked === 'after it landed') {
-        await later(60);
+        source.resolve(json({from: 'head'}));
+        await adopted;
         await dm.cache.idle();
         t.deepEqual(dm.track.untaken(), [dm.makeKey(target)], name + ': no call has it');
       }
-      t.deepEqual(await answerOf(dm, target), {from: 'head'}, name);
+      const next = answerOf(dm, target);
+      await later(0);
+      source.resolve(json({from: 'head'}));
+      t.deepEqual(await next, {from: 'head'}, name);
       t.deepEqual(dm.track.untaken(), [], 'now one does');
       t.deepEqual((await adopted).data, {from: 'head'}, 'adopt gives the answer too');
       t.equal(sent.length, 1, 'nothing else was sent');
@@ -830,7 +861,7 @@ test('an adopted answer outlives our own request, once its waiters have left', a
 });
 
 test('a key reserved over our own request waits for its delivery, once the waiters have left', async t => {
-  const {dm, sent} = slowNetwork({ms: 100});
+  const {dm, sent} = slowNetwork();
   const target = {url: 'https://example.com/reserved-over'};
   const controller = new AbortController();
   const left = answerOf(dm, target, {signal: controller.signal});
@@ -846,20 +877,23 @@ test('a key reserved over our own request waits for its delivery, once the waite
 });
 
 test('a key reserved over our own slow request does not send it again', async t => {
-  const {dm, sent} = slowNetwork({retainMs: 10, ms: 60});
+  const {dm, sent, answer} = slowNetwork({retainMs: 10});
   const target = {url: 'https://example.com/reserved-slow'};
   const first = answerOf(dm, target);
   await later(5);
   dm.track.fly(target);
   await later(25);
+  const second = answerOf(dm, target);
+  await later(0);
+  answer();
   const network = {from: 'network', n: 1};
-  t.deepEqual(await Promise.all([answerOf(dm, target), first]), [network, network]);
+  t.deepEqual(await Promise.all([second, first]), [network, network]);
   t.equal(sent.length, 1);
 });
 
 test('a hand-over that lands after its only waiter left is held for the next call', async t => {
-  const {dm, sent} = slowNetwork({retainMs: 40});
-  const reserve = async url => {
+  const {dm, sent} = slowNetwork();
+  const handedLate = async (url, retainMs) => {
     const target = {method: 'POST', url};
     const controller = new AbortController();
     dm.track.fly(target);
@@ -867,20 +901,21 @@ test('a hand-over that lands after its only waiter left is held for the next cal
     await later(5);
     controller.abort();
     await left;
+    dm.track.retainMs = retainMs;
     await dm.adopt(target, json({from: 'head'}));
     return target;
   };
-  const target = await reserve('https://example.com/left-then-landed');
+  const target = await handedLate('https://example.com/left-then-landed', 60000);
   t.deepEqual(await answerOf(dm, target), {from: 'head'});
   t.equal(sent.length, 0);
-  const unasked = await reserve('https://example.com/left-for-good');
-  await later(60);
+  const unasked = await handedLate('https://example.com/left-for-good', 10);
+  await later(30);
   dm.track.fly({url: 'https://example.com/another'});
   t.notOk(dm.makeKey(unasked) in dm.track.deferred, 'and let go when its window ends');
 });
 
 test('a write reserved while another one is in flight does not get its answer', async t => {
-  const {dm, sent} = slowNetwork({retainMs: 10, ms: 60});
+  const {dm, sent, answer} = slowNetwork({retainMs: 10});
   const target = {method: 'POST', url: 'https://example.com/reserved-again'};
   dm.track.fly(target);
   const early = answerOf(dm, target);
@@ -892,6 +927,7 @@ test('a write reserved while another one is in flight does not get its answer', 
   await later(5);
   dm.adopt(target, json({from: 'head'}));
   t.deepEqual(await second, {from: 'head'});
+  answer();
   const network = {from: 'network', n: 1};
   t.deepEqual(await Promise.all([early, first]), [network, network]);
   t.equal(sent.length, 1);
