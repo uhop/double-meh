@@ -3,12 +3,19 @@ import test from 'tape-six';
 import {opfsStorage} from '../src/storage/opfs.js';
 
 // the main-thread write path needs createWritable(); the read side is much older
-const hasOpfs =
+const hasApi =
   typeof navigator !== 'undefined' &&
   navigator.storage &&
   typeof navigator.storage.getDirectory === 'function' &&
   typeof FileSystemFileHandle !== 'undefined' &&
   typeof FileSystemFileHandle.prototype.createWritable === 'function';
+// WebKit's private window, which Playwright opens, has the API and refuses the directory
+const hasOpfs =
+  hasApi &&
+  (await navigator.storage.getDirectory().then(
+    () => true,
+    () => false
+  ));
 
 const uniqueName = () => 'dm-test-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
 

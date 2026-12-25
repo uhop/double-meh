@@ -780,7 +780,9 @@ Two channels, both via a well-known global the library drains on load:
 Primitives: **`fly(target)`** registers a request as in-flight (a `track` deferred, so app code waits
 instead of refetching) and returns the normalized key; **`arrived(target, response)`** delivers a
 response for that `target` (resolves the deferred so waiters adopt it, and — once `cache` is attached —
-stores a successful GET durably). `io.adopt(options, promise)` is the promise-based sugar — `fly(options)` then
+stores a successful GET durably). A reservation that nothing adopts within `retainMs` counts as lost,
+and the next call of the key sends the request on the same deferred, so the earlier waiters get the
+answer too. The call does it, since `track` keeps no timers. `io.adopt(options, promise)` is the promise-based sugar — `fly(options)` then
 `promise.then(r => arrived(options, r))`. A batch hoist delivers via `bundle.unbundle`. A separate
 `ready` lifecycle **event** fires when the load-time drain completes. (`arrived` is dual-purpose: a queue
 **array** pre-load, the delivery **function** post-load — the prelude tells them apart by `typeof`.)

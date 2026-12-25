@@ -56,16 +56,23 @@ test('readTimeout: a read that is never answered ends, and lets its request go',
   t.equal(dm.inFlight, 0);
 });
 
+// Firefox fails the read of a body that the page made with an error like this one
+const engineAbort = source =>
+  source.text().catch(() => {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  });
+
 test('readTimeout: an answer that stops halfway ends too, however it is read', async t => {
   for (const cache of [true, false]) {
-    for (const decode of [undefined, 'json', 'text', 'blob', 'arrayBuffer']) {
+    for (const decode of [undefined, 'json', 'text', 'blob', 'arrayBuffer', engineAbort]) {
       const signals = [];
       const dm = served(request => {
         signals.push(request.signal);
         return sending(['{"a":'], 1, true);
       }, 40);
       const error = await ends(dm.get(U + 'halfway', null, {cache, decode}));
-      t.ok(error instanceof dm.TimedOut, 'cache ' + cache + ', ' + (decode || 'by type'));
+      const read = decode?.name ?? decode ?? 'by type';
+      t.ok(error instanceof dm.TimedOut, 'cache ' + cache + ', ' + read);
       t.ok(signals[0]?.aborted, 'the request is aborted');
     }
   }

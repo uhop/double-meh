@@ -85,11 +85,15 @@ export default async function fixtures() {
       return new Response(stream, {headers: {'content-type': 'application/json'}});
     },
 
-    // a refusal that sends until the client leaves
+    // a refusal that sends until the client leaves, at a pace: WebKit takes in all that a local
+    // server can send, and its page gets no turn to stop it
     flood: (request, url, state) => {
       const chunk = new Uint8Array(65536).fill(120);
       const stream = new ReadableStream({
-        pull: controller => controller.enqueue(chunk),
+        pull: async controller => {
+          await new Promise(resolve => setTimeout(resolve, 5));
+          controller.enqueue(chunk);
+        },
         cancel: () => {
           state.counters.left = (state.counters.left || 0) + 1;
         }

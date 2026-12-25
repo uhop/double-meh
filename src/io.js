@@ -132,6 +132,9 @@ const abortError = signal =>
     ? signal.reason
     : new DOMException('This operation was aborted', 'AbortError');
 
+// a lapsed reservation stops claiming its key once a call has sent the request
+const isClaim = entry => !!entry && !entry.resent;
+
 const timedOutNotAborted = ctx =>
   !!(ctx.timeoutSignal && ctx.timeoutSignal.aborted) && !(ctx.userSignal && ctx.userSignal.aborted);
 
@@ -505,10 +508,12 @@ export const createIO = () => {
 
   const mapError = (error, ctx, response) => {
     if (timedOutNotAborted(ctx)) return new TimedOut(response, ctx.options, {cause: error});
-    if (isAbort(error) || error instanceof IOError) return error;
-    // Chromium fails the read of a body we wrapped with an error of its own, whatever ended it
+    if (error instanceof IOError) return error;
+    // the read of a body we wrapped fails with the engine's own error, whatever ended it:
+    // Chromium's is a TypeError, Firefox's an AbortError
     if (ctx.userSignal && ctx.userSignal.aborted) return abortError(ctx.userSignal);
     if (stalls.has(ctx)) return stalls.get(ctx);
+    if (isAbort(error)) return error;
     return new FailedIO((error && error.message) || 'Failed I/O', response, ctx.options, {
       cause: error
     });
@@ -627,7 +632,7 @@ export const createIO = () => {
       options.track !== false &&
       !options.stream &&
       options.decode === undefined &&
-      !!track.isFlyingByKey(ctx.key);
+      isClaim(track.isFlyingByKey(ctx.key));
     const opted = claimed || (track && track.active && track.optIn(options));
     if (wait && !opted) {
       throw new TypeError("io: track 'wait' requires a trackable GET or a reserved key");
@@ -658,8 +663,16 @@ export const createIO = () => {
       if (entry.settled && entry.retainUntil !== undefined && track.deferred[ctx.key] === entry) {
         delete track.deferred[ctx.key];
       }
-      if (!wait && !entry.flying) {
+      // nobody adopted the reserved key in time, so this call sends the request for every waiter
+      const lapsed = entry.reservedUntil <= Date.now();
+      if (!wait && (lapsed || !entry.flying)) {
         entry.flying = true;
+        if (lapsed) {
+          entry.resent = true;
+          entry.reservedUntil = undefined;
+          // the waiters that all left before this call have aborted it
+          if (entry.controller.signal.aborted) entry.controller = new AbortController();
+        }
         request.signal = entry.controller.signal;
         const runCtx = {options: {...options, signal: entry.controller.signal}, key: ctx.key};
         execute(request, runCtx).then(entry.resolve, entry.reject);

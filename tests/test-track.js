@@ -584,3 +584,106 @@ test('untaken: a reservation that nothing comes for leaves the list after retain
   t.deepEqual((await dm.run(target)).data, {from: 'network', n: 1}, 'so a call sends its own');
   t.equal(sent.length, 1);
 });
+
+const answerOf = (dm, target, options) =>
+  Promise.race([
+    dm.run({...target, ...options}).then(
+      envelope => envelope.data,
+      error => error
+    ),
+    later(500, 'still pending')
+  ]);
+
+test('a reserved key that nobody adopts is asked for by the first call past retainMs, for every waiter', async t => {
+  for (const [cache, method] of [
+    [true, 'GET'],
+    [false, 'GET'],
+    [true, 'POST']
+  ]) {
+    const {dm, sent} = handedTo({cache, retainMs: 30});
+    const target = {method, url: 'https://example.com/lost-reserved'};
+    dm.track.fly(target);
+    const early = answerOf(dm, target);
+    await later(60);
+    const answers = await Promise.all([answerOf(dm, target), early]);
+    const network = {from: 'network', n: 1};
+    t.deepEqual(answers, [network, network], method + ', cache ' + cache);
+    t.equal(sent.length, 1, 'one request');
+  }
+});
+
+test('a late request for a reserved key outlives the waiters that left before it', async t => {
+  const {dm} = handedTo({retainMs: 30});
+  const target = {url: 'https://example.com/lost-left'};
+  const controller = new AbortController();
+  dm.track.fly(target);
+  const left = answerOf(dm, target, {signal: controller.signal});
+  controller.abort();
+  t.equal((await left).name, 'AbortError', 'the waiter left');
+  const stayed = answerOf(dm, target);
+  await later(60);
+  t.deepEqual(await answerOf(dm, target), {from: 'network', n: 1});
+  t.deepEqual(await stayed, {from: 'network', n: 1}, 'one that stayed');
+});
+
+test('POSTs that overlap past a lost reservation stay separate requests', async t => {
+  const {dm, sent} = handedTo({retainMs: 30});
+  const url = 'https://example.com/lost-overlap';
+  dm.track.fly({method: 'POST', url});
+  const early = answerOf(dm, {method: 'POST', url});
+  await later(60);
+  const write = x => answerOf(dm, {method: 'POST', url, data: {x}});
+  await Promise.all([early, write(1), write(2)]);
+  t.deepEqual(sent.sort(), ['{"x":1}', '{"x":2}'], 'both writes went out');
+});
+
+test('a call that only waits leaves a lost key to a call that sends', async t => {
+  const {dm, sent} = handedTo({retainMs: 30});
+  const target = {method: 'POST', url: 'https://example.com/lost-wait'};
+  dm.track.fly(target);
+  const early = answerOf(dm, target);
+  await later(60);
+  const waiting = answerOf(dm, target, {track: 'wait'});
+  t.equal(sent.length, 0, 'it sends nothing');
+  const network = {from: 'network', n: 1};
+  t.deepEqual(await Promise.all([answerOf(dm, target), early, waiting]), [
+    network,
+    network,
+    network
+  ]);
+});
+
+test('a key adopted in time never lapses', async t => {
+  for (const method of ['GET', 'POST']) {
+    const {dm, sent} = handedTo({retainMs: 10});
+    const target = {method, url: 'https://example.com/slow-taken'};
+    dm.track.fly(target);
+    dm.adopt(target, later(80, json({from: 'head'})));
+    const early = answerOf(dm, target);
+    await later(40);
+    t.deepEqual(await Promise.all([answerOf(dm, target), early]), [{from: 'head'}, {from: 'head'}]);
+    t.equal(sent.length, 0, method + ': nothing was sent');
+  }
+});
+
+test('a reserved key that the page answers itself is not lost', async t => {
+  const {dm, sent} = handedTo({retainMs: 40});
+  const target = {method: 'POST', url: 'https://example.com/self-answered'};
+  const reserved = dm.track.fly(target);
+  await later(20);
+  reserved.resolve({data: {from: 'page'}});
+  await later(30);
+  t.deepEqual(await answerOf(dm, target), {from: 'page'}, 'past the reservation, within the hold');
+  t.equal(sent.length, 0);
+});
+
+test('retainMs 0: a reserved GET waits for its delivery', async t => {
+  const {dm, sent} = handedTo({retainMs: 0});
+  const target = {url: 'https://example.com/reserved-no-hold'};
+  dm.track.fly(target);
+  await later(10);
+  const waiting = answerOf(dm, target);
+  dm.adopt(target, json({from: 'head'}));
+  t.deepEqual(await waiting, {from: 'head'});
+  t.equal(sent.length, 0);
+});

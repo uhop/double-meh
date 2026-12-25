@@ -321,7 +321,7 @@ export interface Track {
   theDefault: ServiceDefault;
   deferred: Record<string, Deferred<Envelope>>;
   flyByKey(key: string): Deferred<Envelope>;
-  /** Reserves a key so no request fires for it: the response arrives by another route, through `adopt`. Any verb. */
+  /** Reserves a key so no request fires for it: the response arrives by another route, through `adopt`. Any verb. With no `adopt` within `retainMs`, the next call of the key sends the request, and every waiter gets the answer. */
   fly(options: Target): Deferred<Envelope>;
   isFlying(options: Target): Deferred<Envelope> | undefined;
   isFlyingByKey(key: string): Deferred<Envelope> | undefined;

@@ -124,6 +124,31 @@ test('an abort while a metered body arrives surfaces as the abort', async t => {
   await reset();
 });
 
+test("an engine's own AbortError does not hide the caller's reason", async t => {
+  serve(({signal}) => {
+    const start = controller => {
+      signal.addEventListener('abort', () => controller.error(signal.reason), {once: true});
+    };
+    return new Response(new ReadableStream({start}));
+  });
+  // Firefox fails the read of a body that the page made with an error like this one
+  const decode = source =>
+    source.text().catch(() => {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    });
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new Error('moved on')), 10);
+  const error = await io
+    .get('https://example.com/engine-abort', null, {
+      cache: false,
+      signal: controller.signal,
+      decode
+    })
+    .catch(error => error);
+  t.equal(error, controller.signal.reason);
+  await reset();
+});
+
 test('lifecycle events fire around a request', async t => {
   const events = [];
   const onRequest = () => events.push('request');

@@ -15,9 +15,10 @@ test('web: a stalled fetch is aborted at its attempt limit and retried', async t
   installRetry(io);
   io.retry.attach();
   const scope = scopeOf();
-  const data = await io.get('/--io/stall?times=1&ms=5000&scope=' + scope, null, {
-    timeout: 4000,
-    retry: {retries: 2, initDelay: 0, attemptTimeout: 200}
+  // in a full run a request can wait a second for its turn, which counts against its attempt
+  const data = await io.get('/--io/stall?times=1&ms=60000&scope=' + scope, null, {
+    timeout: 30000,
+    retry: {retries: 2, initDelay: 0, attemptTimeout: 3000}
   });
   t.deepEqual(data, {stalled: false}, 'the retry answered, well inside the call timeout');
   const counters = await io.get('/--io/counters?scope=' + scope);

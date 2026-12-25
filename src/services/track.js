@@ -41,6 +41,7 @@ export const installTrack = io => {
 
   const land = (key, entry) => {
     entry.settled = true;
+    entry.reservedUntil = undefined;
     const until = Date.now() + io.track.retainMs;
     if (forget(key)) windows.set(key, until);
     // a held hand-over outlives its own promise only while nobody has taken it: the
@@ -75,6 +76,11 @@ export const installTrack = io => {
   const handOver = (key, target, until) => {
     sweep();
     const entry = entryOf(key);
+    // a request under way never lapses, an adopted one included; retainMs 0 turns off only the hold
+    if (!entry.flying || entry.reservedUntil) {
+      const lapse = io.track.retainMs > 0 ? until : Infinity;
+      entry.reservedUntil = Math.max(entry.reservedUntil || 0, lapse);
+    }
     entry.flying = true;
     if (!cacheKeeps(target)) entry.retainUntil = until;
     if (entry.takers) return entry;
@@ -109,8 +115,8 @@ export const installTrack = io => {
       const target = normalizeTarget(options);
       const key = io.makeKey(target);
       if (coming.has(key)) return deferred[key];
-      // the request is already under way elsewhere: adopt will fulfill it. Until adopt or a call
-      // comes, the reservation lapses as a hold does, so a lost request can be sent again
+      // the request is already under way elsewhere: adopt will fulfill it. Past retainMs with no
+      // adopt it is taken for lost, and the next call sends it
       return handOver(key, target, Date.now() + io.track.retainMs);
     },
     isFlying: options => live(keyOf(options)),

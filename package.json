@@ -33,6 +33,7 @@
     "test:seq:bun": "bun run `tape6-seq --self` --flags FO",
     "test:seq:deno": "deno run -A `tape6-seq --self` --flags FO",
     "test:browser": "tape6-playwright --start-server --flags FO",
+    "test:browser:all": "tape6-playwright --start-server --browsers all --flags FO",
     "test:browser:h2": "tape6-playwright --start-server --h2 --flags FO",
     "browser:install": "npx playwright install chromium",
     "ts-check": "tsc --noEmit",

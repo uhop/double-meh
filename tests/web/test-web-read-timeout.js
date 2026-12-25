@@ -12,7 +12,8 @@ test('web: an answer that goes silent halfway ends the calls that share it, and 
   io.registerTransport('fetch', fetchTransport);
   io.defaultTransport = fetchTransport;
   installTrack(io);
-  io.readTimeout = 200;
+  // in a full run a request can wait a second for its turn, which counts as silence
+  io.readTimeout = 3000;
   const scope = 'wt-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
   const url = '/--io/cut?scope=' + scope;
   const settled = await Promise.allSettled([io.get(url), io.get(url)]);
@@ -22,6 +23,6 @@ test('web: an answer that goes silent halfway ends the calls that share it, and 
   );
   t.deepEqual(await io.get(url), {cut: false}, 'the next call sent its own request');
   const counters = () => io.get('/--io/counters?scope=' + scope);
-  t.ok(await until(async () => (await counters()).left === 1), 'the silent one was closed');
+  t.ok(await until(async () => (await counters()).left === 1, 10000), 'the silent one was closed');
   t.equal((await counters()).cut, 2, 'two requests in all');
 });
