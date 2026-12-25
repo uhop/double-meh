@@ -133,6 +133,7 @@ feature parity map is in the wiki:
 
 ## Release history
 
+- 1.4.0 _`readTimeout` ends a request that goes silent, `io.activity` counts requests in flight and unfinished writes, and an early abort no longer ends a Node process._
 - 1.3.2 _A refused request keeps the server's message under a forced `decode`: an error answer decodes by its `Content-Type`._
 - 1.3.1 _`io.adopt` runs the whole pipeline, so inspectors, services, and events see a handed-over response, and a `QUERY`'s `Content-Type` is part of its cache key._
 - 1.3.0 _The browser cache now persists by default (IndexedDB first, a behavior change: clear it on sign-out), `io.query` sends RFC 10008 `QUERY` reads that cache and bundle, and `io.job` follows a long-running server job to its results._
